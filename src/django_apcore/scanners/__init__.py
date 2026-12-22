@@ -1,13 +1,12 @@
 """Scanner subpackage.
 
 Provides BaseScanner, ScannedModule, and scanner discovery utilities.
-Re-exports core types from apcore-toolkit.
+Re-exports core types from APCore Kit's toolkit layer.
 """
 
 from __future__ import annotations
 
-from apcore_toolkit.scanner import BaseScanner
-from apcore_toolkit.types import ScannedModule
+from apcore_kit.toolkit import BaseScanner, ScannedModule
 
 __all__ = ["BaseScanner", "ScannedModule"]
 

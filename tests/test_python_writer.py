@@ -2,7 +2,7 @@
 import ast
 
 import pytest
-from apcore import ModuleAnnotations
+from apcore_kit.core import ModuleAnnotations
 
 
 @pytest.fixture
@@ -117,7 +117,8 @@ class TestPythonWriter:
 
         py_file = list(tmp_path.glob("*.py"))[0]
         content = py_file.read_text()
-        assert "from apcore import module" in content
+        assert "from apcore_kit.core.decorator import module" in content
+        assert "from apcore_kit.core import ModuleAnnotations" in content
 
     def test_annotations_included_when_set(self, tmp_path):
         from django_apcore.output.python_writer import PythonWriter

@@ -1,28 +1,29 @@
 """YAML binding file generator for Django-scanned modules.
 
-Subclasses apcore-toolkit's ``YAMLWriter`` so the files it emits stay loadable
-by apcore's runtime ``BindingLoader``. As of apcore 0.32 (PROTOCOL_SPEC
-§5.12.2), a binding entry carrying a key outside the canonical binding schema
-fails with ``BINDING_FILE_INVALID``. The toolkit writer always emits
-``examples`` and, when set, ``suggested_alias`` / ``display`` — none of which
-the core loader accepts — so those keys are dropped here.
+Subclasses APCore Kit's ``YAMLWriter`` so the files it emits stay loadable
+by APCore Kit's trusted ``BindingLoader``. A binding entry carrying a key
+outside the canonical direct-binding schema fails with
+``BINDING_FILE_INVALID``. The toolkit writer always emits ``examples`` and,
+when set, ``suggested_alias`` — keys the trusted direct-binding loader does not
+accept — so those keys are dropped here. ``display`` is supported by the
+loader and is preserved.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from apcore_toolkit.output.yaml_writer import YAMLWriter as ToolkitYAMLWriter
+from apcore_kit.toolkit import YAMLWriter as ToolkitYAMLWriter
 
 if TYPE_CHECKING:
-    from apcore_toolkit.types import ScannedModule
+    from apcore_kit.toolkit import ScannedModule
 
 # Keys the toolkit writer emits that apcore's BindingLoader rejects.
-_DROP_KEYS = ("examples", "suggested_alias", "display")
+_DROP_KEYS = ("examples", "suggested_alias")
 
 
 class YAMLWriter(ToolkitYAMLWriter):
-    """Generate binding files compatible with ``apcore.BindingLoader``."""
+    """Generate binding files compatible with ``apcore_kit.toolkit.BindingLoader``."""
 
     def _build_binding(self, module: ScannedModule) -> dict[str, Any]:
         binding = super()._build_binding(module)

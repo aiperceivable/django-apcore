@@ -18,7 +18,7 @@ class TestGetTaskManager:
 
         _reset_task_manager()
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_returns_async_task_manager(self, mock_get_executor, mock_atm_cls):
         """get_task_manager() returns an AsyncTaskManager instance."""
@@ -31,7 +31,7 @@ class TestGetTaskManager:
         assert tm is mock_atm_cls.return_value
         mock_atm_cls.assert_called_once()
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_singleton_returns_same_instance(self, mock_get_executor, mock_atm_cls):
         """Calling get_task_manager() twice returns the exact same object."""
@@ -45,7 +45,7 @@ class TestGetTaskManager:
         assert tm1 is tm2
         mock_atm_cls.assert_called_once()
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_reset_creates_new_instance(self, mock_get_executor, mock_atm_cls):
         """_reset_task_manager() causes the next call to create a new instance."""
@@ -64,7 +64,7 @@ class TestGetTaskManager:
         assert tm1 is first_instance
         assert tm2 is second_instance
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     @patch("django_apcore.settings.get_apcore_settings")
     def test_uses_settings(self, mock_settings, mock_get_executor, mock_atm_cls):
@@ -86,7 +86,7 @@ class TestGetTaskManager:
             max_tasks=100,
         )
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_uses_default_settings(self, mock_get_executor, mock_atm_cls):
         """get_task_manager() uses default settings when not overridden."""
@@ -100,7 +100,7 @@ class TestGetTaskManager:
         assert call_kwargs.kwargs["max_concurrent"] == 10
         assert call_kwargs.kwargs["max_tasks"] == 1000
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_passes_executor_to_constructor(self, mock_get_executor, mock_atm_cls):
         """get_task_manager() passes the singleton executor to AsyncTaskManager."""
@@ -143,7 +143,7 @@ class TestResetTaskManager:
         # Should not raise
         _reset_task_manager()
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_reset_sets_global_to_none(self, mock_get_executor, mock_atm_cls):
         """_reset_task_manager() sets _task_manager global to None."""
@@ -159,7 +159,7 @@ class TestResetTaskManager:
         tasks_module._reset_task_manager()
         assert tasks_module._task_manager is None
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_reset_attempts_shutdown(self, mock_get_executor, mock_atm_cls):
         """_reset_task_manager() attempts to call shutdown() on the manager."""
@@ -173,7 +173,7 @@ class TestResetTaskManager:
         _reset_task_manager()
         # shutdown() should have been attempted (but failures are swallowed)
 
-    @patch("apcore.AsyncTaskManager")
+    @patch("apcore_kit.runtime.AsyncTaskManager")
     @patch("django_apcore.registry.get_executor")
     def test_reset_does_not_raise_on_shutdown_error(
         self, mock_get_executor, mock_atm_cls

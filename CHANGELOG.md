@@ -5,6 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-21
+
+### Changed
+
+- **Migrated to the unified APCore 0.35 / APCore Kit 0.3 SDK.** The retired
+  split distributions (`apcore`, `apcore-toolkit`, `apcore-mcp`, `apcore-cli`)
+  are replaced by `apcore-kit[toolkit]>=0.3.0`, with `apcore-kit[mcp]>=0.3.0`
+  and `apcore-kit[cli]>=0.3.0` behind the existing extras. All imports move to
+  `apcore_kit.core`, `apcore_kit.config`, `apcore_kit.runtime`,
+  `apcore_kit.ops`, `apcore_kit.toolkit`, `apcore_kit.mcp`, and
+  `apcore_kit.cli`; `@module` comes from `apcore_kit.core.decorator`.
+- **Governance wired in the Executor constructor.** `get_executor()` assembles
+  the governed `Executor` directly with explicit constructor governance: `APCORE_ACL_PATH` is loaded with
+  `apcore_kit.config.ACL` and wrapped in `ACLAuthorizer`; local ungoverned use
+  sets `local_zero_config=True`/`audit_disabled=True`; `APCORE_EXECUTOR_CONFIG`
+  is validated as a Kit `Config` (retired `middleware`/`pipeline` keys fail
+  startup with `CONFIG_INVALID`).
+- **Observability moved to Step 11 outcome observers.** `APCORE_METRICS` attaches
+  `MetricsObserver` (+ `MetricsCollector`), and `APCORE_OBSERVABILITY_LOGGING`
+  attaches `LoggingObserver` (+ `ContextLogger`) from `apcore_kit.ops`.
+- **Discovery is explicit.** `ApcoreAppConfig.ready()` calls
+  `DjangoDiscoverer.register_into()` using `apcore_kit.toolkit.BindingLoader`
+  because `Registry.discover()` was removed in Core 0.35.
+- **CLI generation uses `apcore_kit.cli.create_cli`.** Built-in commands now
+  live under the `apcli` group (`myapp-cli apcli list` / `apcli describe`).
+  `DjangoApcore.create_cli()` still runs the HTTP proxy preflight and applies
+  `DisplayResolver` from `apcore_kit.toolkit`.
+- **Dependency floors raised:** `django >= 6.1.4` (Python >= 3.12),
+  `apcore-kit >= 0.3.0` (`[toolkit]`/`[mcp]`/`[cli]`), `pyyaml >= 6.0.5`,
+  `django-ninja >= 1.8.0`, `drf-spectacular >= 0.30.0`, and
+  `djangorestframework >= 3.18.3`. Classifiers and the CI matrix now target
+  Python 3.12/3.13 and Django 6.1; a minimum-versions CI job pins
+  `apcore==0.35.0` and `apcore-kit==0.3.0`.
+
+### Removed
+
+- `ExtensionManager` integration. Core's `ExtensionManager` class was removed;
+  `setup_extensions()` now returns a plain `ExtensionSetup` bundle
+  (discoverer, validator, ACL, authorizer), and `get_extension_manager()` /
+  `DjangoApcore.extension_manager` are compatibility aliases for
+  `get_extensions()` / `DjangoApcore.extensions`.
+- Middleware extension point and `*Middleware` usage. A non-empty
+  `APCORE_MIDDLEWARES` setting logs a retirement warning and is ignored; use
+  typed execution extensions and Step 11 outcome observers instead. Retired
+  `middleware`/`pipeline` keys in `APCORE_EXECUTOR_CONFIG` fail with
+  `CONFIG_INVALID`.
+- Tracing exporter wiring. `APCORE_TRACING` is accepted for compatibility but
+  logs a retirement warning; use standard OpenTelemetry with
+  `apcore_kit.core.TraceContext`.
+- OS file-watch hot reload. `APCORE_HOT_RELOAD` logs a retirement warning
+  pointing at `apcore_kit.runtime.ManagedReloader`; `APCORE_SERVE_STRATEGY` /
+  `--strategy` are accepted but ignored with a warning because the governed
+  pipeline is fixed.
+
+### Fixed
+
+- **Network MCP serving** (`apcore_serve` and the embedded server) now compiles a remote-governance-ready `BoundEntry` for HTTP/SSE transports and reports clear errors when JWT authentication or `APCORE_ACL_PATH` is missing.
+- YAML binding output preserves the `display` overlay supported by `BindingLoader` (only `examples` and `suggested_alias` are dropped).
+- Legacy `apcore_toolkit.*` output-formatter paths resolve through `apcore_kit.toolkit.resolve_formatter_target`.
+
+
+---
+
 ## [0.6.0] - 2026-11-23
 
 Dependency uplift to the aligned apcore 0.33.0 / apcore-toolkit 0.15.0 /

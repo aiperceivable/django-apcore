@@ -20,8 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-        django-version: ["4.2", "5.0", "5.1"]
+        # Django 6.1 requires Python >= 3.12.
+        python-version: ["3.12", "3.13"]
+        django-version: ["6.1"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,3 +30,26 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[all,dev]" django~=${{ matrix.django-version }}
       - run: pytest tests/ -x --tb=short --ignore=tests/test_example_project.py
+
+  minimum-versions:
+    name: Test against declared dependency floors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the lower bounds declared in pyproject.toml
+        run: |
+          python -m pip install --upgrade pip
+          # These must match the floors in pyproject.toml. A failure here means
+          # a declared minimum is no longer accurate -- raise the floor rather
+          # than relaxing this job.
+          pip install "apcore==0.35.0" "apcore-kit[all]==0.3.0" \
+            "django==6.1.4" "django-ninja==1.8.0" \
+            "drf-spectacular==0.30.0" "djangorestframework==3.18.3" \
+            "pyyaml==6.0.5" "click==8.5.1" pytest pytest-django
+          pip install --no-deps -e .
+      - name: Run tests
+        run: |
+          pytest tests/ -x --tb=short --ignore=tests/test_example_project.py

@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 from types import SimpleNamespace
 
-from apcore import ACLDeniedError
+from apcore_kit.core import ACLDeniedError
 from django.http import HttpRequest, JsonResponse
 
 from django_apcore import DjangoApcore

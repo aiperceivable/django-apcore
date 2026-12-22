@@ -1,6 +1,6 @@
 """Base scanner interface and ScannedModule dataclass.
 
-Re-exports from apcore-toolkit for backwards compatibility.
+Re-exports from apcore_kit.toolkit for backwards compatibility.
 All scanners (NinjaScanner, DRFScanner) extend BaseScanner and produce
 lists of ScannedModule instances.
 """
@@ -8,14 +8,14 @@ lists of ScannedModule instances.
 from dataclasses import replace
 from typing import Any
 
-from apcore_toolkit.openapi import (
+from apcore_kit.toolkit import (
+    BaseScanner,
+    ScannedModule,
     extract_input_schema,
     extract_output_schema,
     resolve_ref,
     resolve_schema,
 )
-from apcore_toolkit.scanner import BaseScanner
-from apcore_toolkit.types import ScannedModule
 
 __all__ = [
     "BaseScanner",
@@ -34,7 +34,7 @@ def apply_effective_proxy_inputs(
     """Attach toolkit 0.15.0 effective-parameter metadata for HTTP proxying.
 
     Runs each OpenAPI document through
-    :meth:`apcore_toolkit.OpenAPIScanner.scan_with_effective_parameters` and
+    :meth:`apcore_kit.toolkit.OpenAPIScanner.scan_with_effective_parameters` and
     copies the matching operation's ``input_schema`` and
     ``metadata["openapi"]`` (including ``proxy_inputs``) onto the adapter's
     scanned module. Matching uses the module's HTTP method and URL path, so
@@ -42,10 +42,10 @@ def apply_effective_proxy_inputs(
 
     Only the ``create_cli()`` proxy path uses this: it makes path-item
     inherited parameters visible to the CLI and lets
-    :func:`apcore_toolkit.validate_effective_proxy_modules` detect operations
+    :func:`apcore_kit.toolkit.validate_effective_proxy_modules` detect operations
     that cannot be forwarded losslessly.
     """
-    from apcore_toolkit import OpenAPIScanner
+    from apcore_kit.toolkit import OpenAPIScanner
 
     effective: dict[tuple[str, str], ScannedModule] = {}
     for spec in specs:

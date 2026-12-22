@@ -16,7 +16,7 @@ on apcore module calls made from within request handlers.
 
 | File | Purpose |
 |------|---------|
-| `settings.py` | Minimal Django settings; sets `APCORE_ACL_PATH` and an empty middleware stack (so the demo API accepts `DELETE` without CSRF). |
+| `settings.py` | Minimal Django settings; sets `APCORE_ACL_PATH` and an empty Django middleware stack (so the demo API accepts `DELETE` without CSRF). |
 | `acl.yaml` | ACL rules: admins may call anything; `orders.list` is public; everything else is denied by `default_effect: deny`. |
 | `views.py` | Two ACL-protected apcore modules (`orders.delete`, `orders.list`), the views that call them, and a demo `X-Roles` auth shortcut. |
 | `urls.py` | Routes `GET /orders` and `DELETE /orders/<id>` to the views. |

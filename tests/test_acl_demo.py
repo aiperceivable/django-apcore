@@ -1,8 +1,9 @@
 """End-to-end tests for the django-apcore ACL demo (examples/acl_demo).
 
 Runs under the suite's ``tests.settings`` (not the demo's own settings), so the
-demo's ``acl.yaml`` is loaded onto the executor explicitly and the views are
-driven with ``RequestFactory`` rather than a live server.
+demo's ``acl.yaml`` is supplied through ``APCORE_ACL_PATH`` while the executor
+is constructed and the views are driven with ``RequestFactory`` rather than a
+live server.
 """
 
 from __future__ import annotations
@@ -11,8 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
-from apcore import ACL
-from django.test import RequestFactory
+from django.test import RequestFactory, override_settings
 
 # Importing the demo views registers its apcore modules into the singleton registry.
 from examples.acl_demo import views
@@ -20,11 +20,19 @@ from examples.acl_demo import views
 
 @pytest.fixture(autouse=True)
 def _demo_state():
-    # The suite shares one process-wide registry/executor; re-establish the demo's
-    # modules and ACL before each test so ordering with other tests doesn't matter.
+    from django_apcore.registry import _reset_executor, _reset_registry
+
+    # The suite shares one process-wide registry/executor; re-establish the
+    # demo's modules and ACL before each test so ordering with other tests
+    # doesn't matter.
+    _reset_registry()
     views.register_modules()
     acl_path = Path(views.__file__).parent / "acl.yaml"
-    views.apcore.executor.set_acl(ACL.load(str(acl_path)))
+    with override_settings(APCORE_ACL_PATH=str(acl_path)):
+        _reset_executor()
+        yield
+        _reset_executor()
+    _reset_registry()
 
 
 def _delete(roles: str | None = None):

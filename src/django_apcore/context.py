@@ -29,7 +29,7 @@ class DjangoContextFactory:
         Returns:
             apcore Context with Identity derived from request.user.
         """
-        from apcore import Context
+        from apcore_kit.core import Context
 
         identity = self._extract_identity(request)
         trace_parent = self._extract_trace_parent(request)
@@ -44,7 +44,7 @@ class DjangoContextFactory:
         Returns:
             apcore Identity with user info, or anonymous identity.
         """
-        from apcore import Identity
+        from apcore_kit.core import Identity
 
         user = getattr(request, "user", None)
 
@@ -91,7 +91,7 @@ class DjangoContextFactory:
             return None
 
         try:
-            from apcore import TraceContext
+            from apcore_kit.core import TraceContext
 
             return TraceContext.extract({"traceparent": traceparent})
         except (ImportError, ValueError):

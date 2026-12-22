@@ -1,12 +1,13 @@
 # tests/test_executor.py
+import logging
 from unittest.mock import MagicMock, patch
 
-from apcore import Middleware
+import pytest
 from django.test import override_settings
 
 
 class TestGetExecutor:
-    """Test the get_executor() singleton."""
+    """Test the get_executor() singleton and governance assembly."""
 
     def setup_method(self):
         from django_apcore.registry import _reset_registry
@@ -18,93 +19,107 @@ class TestGetExecutor:
 
         _reset_registry()
 
-    @patch("apcore.Executor")
-    def test_returns_executor_instance(self, mock_executor_cls):
-        """get_executor() returns an Executor."""
-        mock_executor_cls.return_value = MagicMock()
+    def test_returns_executor_instance(self):
+        """get_executor() returns a governed APCore Executor."""
+        from apcore_kit.core import Executor
 
         from django_apcore.registry import get_executor
 
         executor = get_executor()
-        assert executor is not None
-        mock_executor_cls.assert_called_once()
+        assert isinstance(executor, Executor)
+        assert executor.is_governed is True
 
-    @patch("apcore.Executor")
-    def test_singleton_returns_same_instance(self, mock_executor_cls):
+    def test_singleton_returns_same_instance(self):
         """get_executor() returns the same instance on repeated calls."""
-        mock_executor_cls.return_value = MagicMock()
-
         from django_apcore.registry import get_executor
 
         e1 = get_executor()
         e2 = get_executor()
         assert e1 is e2
-        mock_executor_cls.assert_called_once()
 
-    @patch("apcore.Executor")
-    def test_reset_creates_new_instance(self, mock_executor_cls):
+    def test_reset_creates_new_instance(self):
         """After _reset_executor(), a new Executor is created."""
-        mock_executor_cls.return_value = MagicMock()
-
         from django_apcore.registry import _reset_executor, get_executor
 
         e1 = get_executor()
         _reset_executor()
-        mock_executor_cls.return_value = MagicMock()
         e2 = get_executor()
         assert e1 is not e2
 
-    @override_settings(APCORE_MIDDLEWARES=["tests.test_executor.FakeMiddleware"])
-    @patch("apcore.Executor")
-    def test_middlewares_registered_in_extension_manager(self, mock_executor_cls):
-        """Middleware dotted paths are registered via ExtensionManager."""
-        mock_executor_cls.return_value = MagicMock()
+    @patch("apcore_kit.core.Executor")
+    def test_local_zero_config_without_acl(self, mock_executor_cls):
+        """Without ACL, the executor is assembled in local zero-config mode."""
+        mock_executor = MagicMock()
+        mock_executor_cls.return_value = mock_executor
 
-        from django_apcore.registry import get_executor, get_extension_manager
+        from django_apcore.registry import get_executor
 
-        get_executor()
-        ext_mgr = get_extension_manager()
-        middlewares = ext_mgr.get_all("middleware")
-        assert len(middlewares) >= 1
-        assert any(isinstance(mw, FakeMiddleware) for mw in middlewares)
+        executor = get_executor()
+        assert executor is mock_executor
+        call_kwargs = mock_executor_cls.call_args.kwargs
+        assert call_kwargs["authorizer"] is None
+        assert call_kwargs["audit_disabled"] is True
+        assert call_kwargs["local_zero_config"] is True
+        assert call_kwargs["settings"] is None
 
     @override_settings(APCORE_ACL_PATH="/tmp/test_acl.yaml")
-    @patch("apcore.ACL")
-    @patch("apcore.Executor")
-    def test_acl_loaded_from_path(self, mock_executor_cls, mock_acl_cls):
-        """ACL is loaded when APCORE_ACL_PATH is set."""
-        mock_acl_cls.load.return_value = MagicMock()
+    @patch("apcore_kit.core.Executor")
+    @patch("apcore_kit.config.ACL")
+    def test_acl_loaded_from_path(self, mock_acl_cls, mock_executor_cls):
+        """ACL is loaded and wrapped in ACLAuthorizer when APCORE_ACL_PATH is set."""
+        from apcore_kit.config import ACLAuthorizer
+
+        mock_acl = MagicMock()
+        mock_acl_cls.load.return_value = mock_acl
         mock_executor_cls.return_value = MagicMock()
 
         from django_apcore.registry import get_executor
 
         get_executor()
         mock_acl_cls.load.assert_called_once_with("/tmp/test_acl.yaml")
+        call_kwargs = mock_executor_cls.call_args.kwargs
+        authorizer = call_kwargs["authorizer"]
+        assert isinstance(authorizer, ACLAuthorizer)
+        assert authorizer.acl is mock_acl
+        assert call_kwargs["local_zero_config"] is False
 
-    @override_settings(APCORE_EXECUTOR_CONFIG={"timeout": 30})
-    @patch("apcore.Config")
-    @patch("apcore.Executor")
-    def test_config_created_from_dict(self, mock_executor_cls, mock_config_cls):
-        """Config is created when APCORE_EXECUTOR_CONFIG is set."""
-        mock_config_cls.return_value = MagicMock()
+    @override_settings(
+        APCORE_EXECUTOR_CONFIG={"executor.default_timeout": 30000}
+    )
+    @patch("apcore_kit.core.Executor")
+    def test_executor_config_compiled(self, mock_executor_cls):
+        """APCORE_EXECUTOR_CONFIG is compiled into Core ExecutorSettings."""
+        from apcore_kit.core import ExecutorSettings
+
         mock_executor_cls.return_value = MagicMock()
 
         from django_apcore.registry import get_executor
 
         get_executor()
-        mock_config_cls.assert_called_once_with(data={"timeout": 30})
+        executor_settings = mock_executor_cls.call_args.kwargs["settings"]
+        assert isinstance(executor_settings, ExecutorSettings)
+        assert executor_settings.default_timeout_ms == 30000
 
-    @patch("apcore.Executor")
+    @override_settings(APCORE_EXECUTOR_CONFIG={"middleware": []})
+    def test_retired_config_key_fails_startup(self):
+        """Retired pipeline/middleware config keys fail with CONFIG_INVALID."""
+        from apcore_kit.core import InvalidInputError
+
+        from django_apcore.registry import get_executor
+
+        with pytest.raises(InvalidInputError) as exc_info:
+            get_executor()
+        assert exc_info.value.code == "CONFIG_INVALID"
+
+    @patch("apcore_kit.core.Executor")
     def test_no_config_when_not_configured(self, mock_executor_cls):
-        """Config is None when APCORE_EXECUTOR_CONFIG is not set."""
+        """Executor settings are None when APCORE_EXECUTOR_CONFIG is not set."""
         mock_executor_cls.return_value = MagicMock()
 
         from django_apcore.registry import get_executor
 
         get_executor()
-        call_kwargs = mock_executor_cls.call_args
-        config = call_kwargs.kwargs.get("config")
-        assert config is None
+        assert mock_executor_cls.call_args.kwargs["settings"] is None
 
     def test_reset_registry_also_resets_executor(self):
         """_reset_registry() also resets the executor singleton."""
@@ -115,128 +130,93 @@ class TestGetExecutor:
         _reset_registry()
         assert reg._executor is None
 
-    @patch("apcore.Executor")
-    def test_extension_manager_apply_called(self, mock_executor_cls):
-        """get_executor() calls ExtensionManager.apply() for assembly."""
-        mock_executor_instance = MagicMock()
-        mock_executor_cls.return_value = mock_executor_instance
-
-        from django_apcore.registry import get_executor, get_extension_manager
-
-        executor = get_executor()
-        # Verify the extension manager was created and is accessible
-        ext_mgr = get_extension_manager()
-        assert ext_mgr is not None
-        assert executor is mock_executor_instance
-
-    @patch("apcore.Executor")
-    def test_executor_not_called_with_middlewares_kwarg(self, mock_executor_cls):
-        """Executor constructor no longer receives middlewares kwarg."""
-        mock_executor_cls.return_value = MagicMock()
-
+    @override_settings(APCORE_MIDDLEWARES=["tests.test_executor.FakeMiddleware"])
+    def test_middleware_setting_warns_and_is_ignored(self, caplog):
+        """Retired APCORE_MIDDLEWARES logs a warning and is not installed."""
         from django_apcore.registry import get_executor
 
-        get_executor()
-        call_kwargs = mock_executor_cls.call_args
-        # In the new architecture, middlewares are applied via ExtensionManager
-        assert "middlewares" not in call_kwargs.kwargs
-
-    @patch("apcore.Executor")
-    def test_executor_not_called_with_acl_kwarg(self, mock_executor_cls):
-        """Executor constructor no longer receives acl kwarg."""
-        mock_executor_cls.return_value = MagicMock()
-
-        from django_apcore.registry import get_executor
-
-        get_executor()
-        call_kwargs = mock_executor_cls.call_args
-        # In the new architecture, ACL is applied via ExtensionManager
-        assert "acl" not in call_kwargs.kwargs
-
-
-class TestExtensionManagerTracingIntegration:
-    """Test tracing integration via ExtensionManager."""
-
-    def setup_method(self):
-        from django_apcore.registry import _reset_registry
-
-        _reset_registry()
-
-    def teardown_method(self):
-        from django_apcore.registry import _reset_registry
-
-        _reset_registry()
-
-    @override_settings(APCORE_TRACING=True)
-    def test_tracing_registers_span_exporter(self):
-        """APCORE_TRACING=True registers a span_exporter in ExtensionManager."""
-        from django_apcore.registry import get_extension_manager
-
-        ext_mgr = get_extension_manager()
-        exporter = ext_mgr.get("span_exporter")
-        assert exporter is not None
-
-    @override_settings(APCORE_TRACING={"exporter": "in_memory"})
-    def test_in_memory_exporter_registered(self):
-        """Dict with exporter=in_memory registers a span_exporter."""
-        from django_apcore.registry import get_extension_manager
-
-        ext_mgr = get_extension_manager()
-        exporter = ext_mgr.get("span_exporter")
-        assert exporter is not None
-
-    def test_no_span_exporter_by_default(self):
-        """No span_exporter when APCORE_TRACING is not set."""
-        from django_apcore.registry import get_extension_manager
-
-        ext_mgr = get_extension_manager()
-        exporter = ext_mgr.get("span_exporter")
-        assert exporter is None
-
-
-class TestExtensionManagerObsLoggingIntegration:
-    """Test observability logging integration via ExtensionManager."""
-
-    def setup_method(self):
-        from django_apcore.registry import _reset_registry
-
-        _reset_registry()
-
-    def teardown_method(self):
-        from django_apcore.registry import _reset_registry
-
-        _reset_registry()
-
-    @override_settings(APCORE_OBSERVABILITY_LOGGING=True)
-    @patch("apcore.Executor")
-    def test_executor_created_with_obs_logging(self, mock_executor_cls):
-        """get_executor() succeeds when observability_logging=True."""
-        mock_executor_cls.return_value = MagicMock()
-
-        from django_apcore.registry import get_executor
-
-        executor = get_executor()
+        with caplog.at_level(logging.WARNING, logger="django_apcore"):
+            executor = get_executor()
         assert executor is not None
+        assert any(
+            "APCORE_MIDDLEWARES" in record.message for record in caplog.records
+        )
+
+    @override_settings(APCORE_OBSERVABILITY_LOGGING=True, APCORE_METRICS=True)
+    @patch("apcore_kit.core.Executor")
+    def test_observers_attached(self, mock_executor_cls):
+        """Metrics and logging settings become Step 11 outcome observers."""
+        from apcore_kit.core.perception import (
+            ErrorHistoryObserver,
+            UsageObserver,
+        )
+        from apcore_kit.ops import LoggingObserver, MetricsObserver
+
+        mock_executor_cls.return_value = MagicMock()
+
+        from django_apcore.registry import get_executor
+
+        get_executor()
+        observers = mock_executor_cls.call_args.kwargs["outcome_observers"]
+        assert any(isinstance(o, MetricsObserver) for o in observers)
+        assert any(isinstance(o, LoggingObserver) for o in observers)
+        assert any(isinstance(o, UsageObserver) for o in observers)
+        assert any(isinstance(o, ErrorHistoryObserver) for o in observers)
 
     @override_settings(
         APCORE_OBSERVABILITY_LOGGING={
             "log_inputs": False,
-            "log_outputs": False,
+            "log_outputs": True,
+            "level": "debug",
+            "format": "json",
+            "redact_sensitive": False,
         }
     )
-    @patch("apcore.Executor")
-    def test_executor_created_with_obs_logging_dict(self, mock_executor_cls):
-        """get_executor() succeeds when observability_logging is a dict."""
+    def test_logging_observer_from_dict(self):
+        """Observability logging dict maps onto LoggingObserver/ContextLogger."""
+        from types import SimpleNamespace
+
+        from apcore_kit.ops import ContextLogger, LoggingObserver
+
+        from django_apcore.observability import setup_observability
+
+        data: dict = {}
+        setup_observability(
+            SimpleNamespace(
+                tracing=None,
+                metrics=None,
+                observability_logging={
+                    "log_inputs": False,
+                    "log_outputs": True,
+                    "level": "debug",
+                    "format": "json",
+                    "redact_sensitive": False,
+                },
+            ),
+            data,
+        )
+        observer = next(
+            o for o in data["outcome_observers"] if isinstance(o, LoggingObserver)
+        )
+        assert isinstance(observer._logger, ContextLogger)
+        assert observer._log_inputs is False
+        assert observer._log_outputs is True
+
+    @override_settings(APCORE_TRACING=True)
+    @patch("apcore_kit.core.Executor")
+    def test_tracing_retired_warns(self, mock_executor_cls, caplog):
+        """APCORE_TRACING logs a retirement warning instead of wiring exporters."""
         mock_executor_cls.return_value = MagicMock()
 
         from django_apcore.registry import get_executor
 
-        executor = get_executor()
-        assert executor is not None
+        with caplog.at_level(logging.WARNING, logger="django_apcore"):
+            get_executor()
+        assert any("APCORE_TRACING" in record.message for record in caplog.records)
 
 
-class TestMetricsMiddlewareIntegration:
-    """Test MetricsMiddleware integration in get_executor()."""
+class TestMetricsCollectorIntegration:
+    """Test MetricsCollector singleton from APCORE_METRICS."""
 
     def setup_method(self):
         from django_apcore.registry import _reset_registry
@@ -256,7 +236,7 @@ class TestMetricsMiddlewareIntegration:
         assert result is None
 
     @override_settings(APCORE_METRICS=True)
-    @patch("apcore.observability.metrics.MetricsCollector")
+    @patch("apcore_kit.ops.MetricsCollector")
     def test_get_metrics_collector_singleton(self, mock_collector_cls):
         """get_metrics_collector() returns singleton MetricsCollector."""
         mock_instance = MagicMock()
@@ -271,7 +251,7 @@ class TestMetricsMiddlewareIntegration:
         mock_collector_cls.assert_called_once()
 
     @override_settings(APCORE_METRICS=True)
-    @patch("apcore.observability.metrics.MetricsCollector")
+    @patch("apcore_kit.ops.MetricsCollector")
     def test_reset_clears_metrics_collector(self, mock_collector_cls):
         """_reset_metrics_collector() clears the singleton."""
         mock_collector_cls.return_value = MagicMock()
@@ -296,22 +276,8 @@ class TestMetricsMiddlewareIntegration:
         _reset_registry()
         assert reg._metrics_collector is None
 
-    @override_settings(APCORE_METRICS=True)
-    @patch("apcore.observability.metrics.MetricsCollector")
-    def test_get_metrics_collector_returns_collector_when_enabled(
-        self, mock_collector_cls
-    ):
-        """get_metrics_collector() returns MetricsCollector when enabled."""
-        mock_instance = MagicMock()
-        mock_collector_cls.return_value = mock_instance
-
-        from django_apcore.registry import get_metrics_collector
-
-        result = get_metrics_collector()
-        assert result is mock_instance
-
     @override_settings(APCORE_METRICS={"buckets": [0.01, 0.05, 0.1]})
-    @patch("apcore.observability.metrics.MetricsCollector")
+    @patch("apcore_kit.ops.MetricsCollector")
     def test_custom_buckets_passed_to_collector(self, mock_collector_cls):
         """Custom buckets dict is passed to MetricsCollector."""
         mock_collector_cls.return_value = MagicMock()
@@ -379,19 +345,8 @@ class TestGetContextFactory:
         assert callable(factory.create_context)
 
 
-class FakeMiddleware(Middleware):
-    """Fake middleware for testing.
-
-    Extends apcore.Middleware so ExtensionManager.register() accepts it.
-    """
-
-    pass
-
-
-class FakeExporter:
-    """Fake tracing exporter for testing dotted path resolution."""
-
-    pass
+class FakeMiddleware:
+    """Name placeholder for testing retired APCORE_MIDDLEWARES rejection."""
 
 
 class FakeContextFactory:

@@ -28,7 +28,7 @@ class TestEmbeddedServer:
         assert result is None
 
     @override_settings(APCORE_EMBEDDED_SERVER=True)
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_true_creates_server_with_defaults(self, mock_server_cls):
         """True creates MCPServer with serve_* defaults and calls .start()."""
         mock_server = MagicMock()
@@ -53,9 +53,10 @@ class TestEmbeddedServer:
             "transport": "streamable-http",
             "host": "0.0.0.0",
             "port": 9000,
-        }
+        },
+        APCORE_JWT_SECRET="test-secret",
     )
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_dict_config_overrides(self, mock_server_cls):
         """Dict config overrides transport/host/port."""
         mock_server = MagicMock()
@@ -63,7 +64,10 @@ class TestEmbeddedServer:
 
         from django_apcore.registry import start_embedded_server
 
-        start_embedded_server()
+        with patch("django_apcore.registry.compile_network_entry") as mock_entry:
+            mock_entry.return_value = MagicMock(name="bound-entry")
+            start_embedded_server()
+            assert mock_server_cls.call_args.args[0] is mock_entry.return_value
         call_kwargs = mock_server_cls.call_args.kwargs
         assert call_kwargs["transport"] == "streamable-http"
         assert call_kwargs["host"] == "0.0.0.0"
@@ -78,20 +82,20 @@ class TestEmbeddedServer:
         from django_apcore.registry import start_embedded_server
 
         # Temporarily hide apcore_mcp from sys.modules
-        saved = sys.modules.get("apcore_mcp")
-        sys.modules["apcore_mcp"] = None  # type: ignore[assignment]
+        saved = sys.modules.get("apcore_kit.mcp")
+        sys.modules["apcore_kit.mcp"] = None  # type: ignore[assignment]
         try:
             with caplog.at_level(logging.WARNING, logger="django_apcore"):
                 result = start_embedded_server()
             assert result is None
         finally:
             if saved is not None:
-                sys.modules["apcore_mcp"] = saved
+                sys.modules["apcore_kit.mcp"] = saved
             else:
-                sys.modules.pop("apcore_mcp", None)
+                sys.modules.pop("apcore_kit.mcp", None)
 
     @override_settings(APCORE_EMBEDDED_SERVER=True)
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_singleton_behavior(self, mock_server_cls):
         """Called twice returns the same MCPServer."""
         mock_server = MagicMock()
@@ -105,7 +109,7 @@ class TestEmbeddedServer:
         mock_server_cls.assert_called_once()
 
     @override_settings(APCORE_EMBEDDED_SERVER=True)
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_stop_calls_stop(self, mock_server_cls):
         """stop_embedded_server() calls .stop() on the server."""
         mock_server = MagicMock()
@@ -121,7 +125,7 @@ class TestEmbeddedServer:
         mock_server.stop.assert_called_once()
 
     @override_settings(APCORE_EMBEDDED_SERVER=True)
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_reset_clears_singleton(self, mock_server_cls):
         """_reset_embedded_server() clears the singleton."""
         mock_server = MagicMock()
@@ -149,8 +153,8 @@ class TestEmbeddedServer:
         assert reg._embedded_server is None
 
     @override_settings(APCORE_EMBEDDED_SERVER=True, APCORE_JWT_SECRET="test-secret")
-    @patch("apcore_mcp.auth.JWTAuthenticator")
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.JWTAuthenticator")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_jwt_settings_create_authenticator(self, mock_server_cls, mock_jwt_cls):
         """JWT settings create authenticator kwarg for MCPServer."""
         mock_server = MagicMock()
@@ -171,7 +175,7 @@ class TestEmbeddedServer:
         assert call_kwargs["authenticator"] is mock_jwt
 
     @override_settings(APCORE_EMBEDDED_SERVER=True)
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_no_authenticator_when_no_jwt_secret(self, mock_server_cls):
         """No authenticator when jwt_secret is None."""
         mock_server = MagicMock()
@@ -188,8 +192,8 @@ class TestEmbeddedServer:
         assert call_kwargs["require_auth"] is False
 
     @override_settings(APCORE_EMBEDDED_SERVER=True, APCORE_JWT_SECRET="test-secret")
-    @patch("apcore_mcp.auth.JWTAuthenticator")
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.JWTAuthenticator")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_require_auth_true_with_jwt(self, mock_server_cls, mock_jwt_cls):
         """require_auth is True when a JWT authenticator is configured."""
         mock_server_cls.return_value = MagicMock()
@@ -202,12 +206,12 @@ class TestEmbeddedServer:
 
     @override_settings(
         APCORE_EMBEDDED_SERVER=True,
-        APCORE_OUTPUT_FORMATTER="apcore_toolkit.to_markdown",
+        APCORE_OUTPUT_FORMATTER="apcore_kit.toolkit.to_markdown",
     )
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_output_formatter_resolved_and_passed(self, mock_server_cls):
         """apcore-mcp 0.17.0+ MCPServer accepts output_formatter; wire it through."""
-        import apcore_toolkit
+        import apcore_kit.toolkit
 
         mock_server_cls.return_value = MagicMock()
 
@@ -215,13 +219,13 @@ class TestEmbeddedServer:
 
         start_embedded_server()
         call_kwargs = mock_server_cls.call_args.kwargs
-        assert call_kwargs["output_formatter"] is apcore_toolkit.to_markdown
+        assert call_kwargs["output_formatter"] is apcore_kit.toolkit.to_markdown
 
     @override_settings(
         APCORE_EMBEDDED_SERVER=True,
-        APCORE_OUTPUT_FORMATTER="apcore_toolkit.does_not_exist",
+        APCORE_OUTPUT_FORMATTER="apcore_kit.toolkit.does_not_exist",
     )
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_unresolvable_output_formatter_warns(self, mock_server_cls, caplog):
         """An unresolvable formatter path is skipped with a warning, not a crash."""
         import logging
@@ -247,7 +251,7 @@ class TestEmbeddedServer:
         APCORE_SERVE_REDACT_OUTPUT=False,
         APCORE_SERVE_TRACE=True,
     )
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_pipeline_features_wired(self, mock_server_cls):
         """Pipeline/output settings reach MCPServer (apcore-mcp 0.17.0 parity)."""
         mock_server_cls.return_value = MagicMock()
@@ -257,7 +261,8 @@ class TestEmbeddedServer:
         start_embedded_server()
         call_kwargs = mock_server_cls.call_args.kwargs
         assert call_kwargs["output_format"] == "csv"
-        assert call_kwargs["strategy"] == "performance"
+        # Pipeline strategies were retired with the fixed governed pipeline.
+        assert "strategy" not in call_kwargs
         assert call_kwargs["observability"] is True
         assert call_kwargs["redact_output"] is False
         assert call_kwargs["trace"] is True
@@ -271,7 +276,7 @@ class TestEmbeddedServer:
         APCORE_EXPLORER_PROJECT_NAME="demo",
         APCORE_EXPLORER_PROJECT_URL="https://example.com",
     )
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_explorer_features_wired(self, mock_server_cls):
         """Explorer settings reach MCPServer (apcore-mcp 0.17.0 parity)."""
         mock_server_cls.return_value = MagicMock()
@@ -291,7 +296,7 @@ class TestEmbeddedServer:
         APCORE_EMBEDDED_SERVER=True,
         APCORE_SERVE_REDACT_OUTPUT=True,
     )
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_redact_output_default_not_overridden(self, mock_server_cls):
         """redact_output defaults True in MCPServer; don't pass it when enabled."""
         mock_server_cls.return_value = MagicMock()
@@ -307,7 +312,7 @@ class TestEmbeddedServer:
         APCORE_TASK_MAX_CONCURRENT=4,
         APCORE_TASK_MAX_TASKS=42,
     )
-    @patch("apcore_mcp.MCPServer")
+    @patch("apcore_kit.mcp.MCPServer")
     def test_async_task_params_from_settings(self, mock_server_cls):
         """Async task bridge is sized from APCORE_TASK_* settings."""
         mock_server_cls.return_value = MagicMock()

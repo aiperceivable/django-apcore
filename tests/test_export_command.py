@@ -57,13 +57,13 @@ class TestApcoreExportCommand:
             original_import = builtins.__import__
 
             def mock_import(name, *args, **kwargs):
-                if name == "apcore_mcp":
+                if name in ("apcore_kit.mcp", "apcore_kit"):
                     raise ImportError("No module named 'apcore_mcp'")
                 return original_import(name, *args, **kwargs)
 
             with (
                 patch("builtins.__import__", side_effect=mock_import),
-                pytest.raises(CommandError, match="apcore-mcp"),
+                pytest.raises(CommandError, match="apcore-kit\\[mcp\\]"),
             ):
                 call_command("apcore_export")
 
@@ -81,7 +81,7 @@ class TestApcoreExportCommand:
             mock_mod = MagicMock(to_openai_tools=MagicMock(return_value=mock_tools))
             with patch.dict(
                 "sys.modules",
-                {"apcore_mcp": mock_mod},
+                {"apcore_kit.mcp": mock_mod},
             ):
                 out = StringIO()
                 # Reset json mock to use real json
@@ -100,7 +100,7 @@ class TestApcoreExportCommand:
             mock_to_openai = MagicMock(return_value=[])
             with patch.dict(
                 "sys.modules",
-                {"apcore_mcp": MagicMock(to_openai_tools=mock_to_openai)},
+                {"apcore_kit.mcp": MagicMock(to_openai_tools=mock_to_openai)},
             ):
                 call_command("apcore_export", "--strict")
                 call_kwargs = mock_to_openai.call_args
@@ -114,7 +114,7 @@ class TestApcoreExportCommand:
             mock_to_openai = MagicMock(return_value=[])
             with patch.dict(
                 "sys.modules",
-                {"apcore_mcp": MagicMock(to_openai_tools=mock_to_openai)},
+                {"apcore_kit.mcp": MagicMock(to_openai_tools=mock_to_openai)},
             ):
                 call_command("apcore_export", "--tags", "users", "products")
                 call_kwargs = mock_to_openai.call_args
@@ -131,7 +131,7 @@ class TestApcoreExportCommand:
             mock_to_openai = MagicMock(return_value=[])
             with patch.dict(
                 "sys.modules",
-                {"apcore_mcp": MagicMock(to_openai_tools=mock_to_openai)},
+                {"apcore_kit.mcp": MagicMock(to_openai_tools=mock_to_openai)},
             ):
                 call_command("apcore_export", "--prefix", "myapp")
                 call_kwargs = mock_to_openai.call_args
@@ -145,7 +145,7 @@ class TestApcoreExportCommand:
             mock_to_openai = MagicMock(return_value=[])
             with patch.dict(
                 "sys.modules",
-                {"apcore_mcp": MagicMock(to_openai_tools=mock_to_openai)},
+                {"apcore_kit.mcp": MagicMock(to_openai_tools=mock_to_openai)},
             ):
                 call_command("apcore_export", "--embed-annotations")
                 call_kwargs = mock_to_openai.call_args
@@ -159,7 +159,7 @@ class TestApcoreExportCommand:
             mock_to_openai = MagicMock(return_value=[])
             with patch.dict(
                 "sys.modules",
-                {"apcore_mcp": MagicMock(to_openai_tools=mock_to_openai)},
+                {"apcore_kit.mcp": MagicMock(to_openai_tools=mock_to_openai)},
             ):
                 call_command("apcore_export")
                 mock_to_openai.assert_called_once()

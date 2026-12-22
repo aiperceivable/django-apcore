@@ -254,13 +254,17 @@ class TestServeCommandExplorer:
             from django.core.management import call_command
 
             err = StringIO()
-            call_command(
-                "apcore_serve",
-                "--transport",
-                "streamable-http",
-                "--explorer",
-                stderr=err,
-            )
+            with patch("django_apcore.registry.compile_network_entry") as mock_entry:
+                mock_entry.return_value = MagicMock(name="bound-entry")
+                call_command(
+                    "apcore_serve",
+                    "--transport",
+                    "streamable-http",
+                    "--explorer",
+                    "--jwt-secret",
+                    "secret",
+                    stderr=err,
+                )
             assert "Explorer" in err.getvalue()
 
 
@@ -269,7 +273,7 @@ class TestServeWrapperExplorer:
 
     def test_serve_passes_explorer_params(self):
         """serve() wrapper passes explorer/explorer_prefix/allow_execute."""
-        with patch("apcore_mcp.serve") as mock_apcore_serve:
+        with patch("apcore_kit.mcp.serve") as mock_apcore_serve:
             from django_apcore.management.commands.apcore_serve import serve
 
             serve(
@@ -286,7 +290,7 @@ class TestServeWrapperExplorer:
 
     def test_serve_omits_explorer_when_disabled(self):
         """serve() wrapper does not pass explorer params when explorer=False."""
-        with patch("apcore_mcp.serve") as mock_apcore_serve:
+        with patch("apcore_kit.mcp.serve") as mock_apcore_serve:
             from django_apcore.management.commands.apcore_serve import serve
 
             serve(MagicMock())

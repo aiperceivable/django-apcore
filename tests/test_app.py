@@ -38,19 +38,23 @@ class TestAutoDiscoveryEnabled:
 
     @override_settings(APCORE_AUTO_DISCOVER=True)
     def test_discover_is_called(self):
-        """When auto-discover is enabled, registry.discover() is called."""
+        """When auto-discover is enabled, DjangoDiscoverer.register_into() is called."""
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
             mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
             mock_get_reg.return_value = mock_registry
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
             app_config.ready()
 
-            mock_registry.discover.assert_called_once()
+            mock_discoverer_cls.return_value.register_into.assert_called_once()
+            args, kwargs = mock_discoverer_cls.return_value.register_into.call_args
+            assert args[0] is mock_registry
+            assert "validator" in kwargs
 
     @override_settings(APCORE_AUTO_DISCOVER=True)
     def test_ready_completes_without_error(self):
@@ -58,10 +62,10 @@ class TestAutoDiscoveryEnabled:
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_get_reg.return_value = mock_registry
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
             # Should not raise
@@ -73,10 +77,10 @@ class TestAutoDiscoveryEnabled:
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 3
-            mock_get_reg.return_value = mock_registry
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 3
 
             app_config = apps.get_app_config("django_apcore")
             with caplog.at_level(logging.INFO, logger="django_apcore"):
@@ -119,10 +123,11 @@ class TestRegistryEvents:
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
             mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
             mock_get_reg.return_value = mock_registry
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
             # If registry.on works, it should not raise
@@ -138,14 +143,15 @@ class TestRegistryEvents:
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
             mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
             captured_callbacks = []
             mock_registry.on.side_effect = lambda event, cb: captured_callbacks.append(
                 cb
             )
             mock_get_reg.return_value = mock_registry
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config.ready()
 
@@ -162,11 +168,12 @@ class TestRegistryEvents:
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
             mock_registry = MagicMock()
             mock_registry.on.side_effect = AttributeError("no events")
-            mock_registry.discover.return_value = 0
             mock_get_reg.return_value = mock_registry
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             # Should not raise
             app_config.ready()
@@ -196,10 +203,10 @@ class TestEmbeddedServerInReady:
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_get_reg.return_value = mock_registry
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
             app_config.ready()
@@ -219,10 +226,10 @@ class TestEmbeddedServerInReady:
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_get_reg.return_value = mock_registry
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
             # Should not raise
@@ -247,7 +254,7 @@ class TestSettingsValidation:
 
 
 class TestExtensionFirstStartup:
-    """Test Extension-First startup flow."""
+    """Test the Startup flow."""
 
     def setup_method(self):
         from django_apcore.registry import _reset_registry
@@ -256,89 +263,56 @@ class TestExtensionFirstStartup:
 
     @override_settings(APCORE_AUTO_DISCOVER=True)
     def test_ready_triggers_discover(self):
-        """ready() calls registry.discover() for auto-discovery."""
+        """ready() calls DjangoDiscoverer.register_into() for auto-discovery."""
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_get_reg.return_value = mock_registry
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
             app_config.ready()
 
-            mock_registry.discover.assert_called_once()
+            mock_discoverer_cls.return_value.register_into.assert_called_once()
 
     @override_settings(APCORE_AUTO_DISCOVER=True, APCORE_HOT_RELOAD=True)
-    def test_ready_enables_hot_reload(self):
-        """ready() calls registry.watch() when hot_reload is enabled."""
+    def test_ready_warns_hot_reload_retired(self, caplog):
+        """APCORE_HOT_RELOAD logs a retirement warning instead of OS watching."""
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_get_reg.return_value = mock_registry
-
-            app_config = apps.get_app_config("django_apcore")
-            app_config.ready()
-
-            mock_registry.watch.assert_called_once()
-
-    @override_settings(APCORE_AUTO_DISCOVER=True)
-    def test_ready_calls_get_executor(self):
-        """ready() calls get_executor() to trigger ExtensionManager assembly."""
-        with (
-            patch("django_apcore.registry.get_registry") as mock_get_reg,
-            patch("django_apcore.registry.get_executor") as mock_get_exec,
-        ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_get_reg.return_value = mock_registry
-
-            app_config = apps.get_app_config("django_apcore")
-            app_config.ready()
-
-            mock_get_exec.assert_called_once()
-
-    @override_settings(APCORE_AUTO_DISCOVER=True, APCORE_HOT_RELOAD=True)
-    def test_hot_reload_import_error_handled(self, caplog):
-        """ImportError from registry.watch() is handled gracefully."""
-        with (
-            patch("django_apcore.registry.get_registry") as mock_get_reg,
-            patch("django_apcore.registry.get_executor"),
-        ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_registry.watch.side_effect = ImportError("no watchdog")
-            mock_get_reg.return_value = mock_registry
-
-            app_config = apps.get_app_config("django_apcore")
-            with caplog.at_level(logging.WARNING, logger="django_apcore"):
-                app_config.ready()
-
-            assert any("watchdog" in record.message for record in caplog.records)
-
-    @override_settings(APCORE_AUTO_DISCOVER=True, APCORE_HOT_RELOAD=True)
-    def test_hot_reload_general_error_handled(self, caplog):
-        """General exception from registry.watch() is handled gracefully."""
-        with (
-            patch("django_apcore.registry.get_registry") as mock_get_reg,
-            patch("django_apcore.registry.get_executor"),
-        ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_registry.watch.side_effect = RuntimeError("boom")
-            mock_get_reg.return_value = mock_registry
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
             with caplog.at_level(logging.WARNING, logger="django_apcore"):
                 app_config.ready()
 
             assert any(
-                "hot-reload" in record.message.lower() for record in caplog.records
+                "APCORE_HOT_RELOAD" in record.message
+                and "ManagedReloader" in record.message
+                for record in caplog.records
             )
+
+    @override_settings(APCORE_AUTO_DISCOVER=True)
+    def test_ready_calls_get_executor(self):
+        """ready() calls get_executor() to trigger governed assembly."""
+        with (
+            patch("django_apcore.registry.get_registry") as mock_get_reg,
+            patch("django_apcore.registry.get_executor") as mock_get_exec,
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
+        ):
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 0
+
+            app_config = apps.get_app_config("django_apcore")
+            app_config.ready()
+
+            mock_get_exec.assert_called_once()
 
     @override_settings(APCORE_AUTO_DISCOVER=False)
     def test_auto_discover_false_skips_everything(self, caplog):
@@ -355,17 +329,18 @@ class TestExtensionFirstStartup:
             mock_get_exec.assert_not_called()
 
     @override_settings(APCORE_AUTO_DISCOVER=True, APCORE_HOT_RELOAD=False)
-    def test_hot_reload_not_called_when_disabled(self):
-        """registry.watch() is NOT called when hot_reload is False."""
+    def test_hot_reload_not_warned_when_disabled(self, caplog):
+        """No hot-reload warning is emitted when hot_reload is False."""
         with (
             patch("django_apcore.registry.get_registry") as mock_get_reg,
             patch("django_apcore.registry.get_executor"),
+            patch("django_apcore.extensions.DjangoDiscoverer") as mock_discoverer_cls,
         ):
-            mock_registry = MagicMock()
-            mock_registry.discover.return_value = 0
-            mock_get_reg.return_value = mock_registry
+            mock_get_reg.return_value = MagicMock()
+            mock_discoverer_cls.return_value.register_into.return_value = 0
 
             app_config = apps.get_app_config("django_apcore")
-            app_config.ready()
+            with caplog.at_level(logging.WARNING, logger="django_apcore"):
+                app_config.ready()
 
-            mock_registry.watch.assert_not_called()
+            assert not any("APCORE_HOT_RELOAD" in r.message for r in caplog.records)

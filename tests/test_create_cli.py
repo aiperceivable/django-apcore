@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import click
 import pytest
-from apcore_toolkit.types import ScannedModule
+from apcore_kit.toolkit import ScannedModule
 from click.testing import CliRunner
 
 from django_apcore import DjangoApcore
@@ -63,10 +63,13 @@ class TestCreateCli:
                 base_url="http://localhost:8000",
                 validate_proxy=False,
             )
-        result = CliRunner().invoke(cli, ["list"])
+        # APCore Kit CLI 0.3 moved built-in commands under the apcli group.
+        result = CliRunner().invoke(cli, ["apcli", "list"])
         assert result.exit_code == 0
         # both scanned routes should be discoverable
         assert "orders" in result.output
+        help_result = CliRunner().invoke(cli, ["--help"])
+        assert "orders" in help_result.output
 
     def test_scan_source_forwarded(self, scanned):
         apcore = DjangoApcore()
@@ -85,7 +88,7 @@ class TestCreateCli:
         real_import = builtins.__import__
 
         def _fake_import(name, *args, **kwargs):
-            if name.startswith("apcore_cli"):
+            if name.startswith("apcore_kit.cli"):
                 raise ImportError("no apcore_cli")
             return real_import(name, *args, **kwargs)
 

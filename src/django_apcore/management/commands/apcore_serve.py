@@ -1,13 +1,13 @@
 """apcore_serve management command.
 
-Loads the apcore registry and starts an MCP server via apcore-mcp-python.
+Loads the apcore registry and starts an MCP server via APCore Kit's MCP surface.
 
 Usage:
     manage.py apcore_serve
     manage.py apcore_serve --transport streamable-http --host 0.0.0.0 --port 9090
     manage.py apcore_serve --name my-server
     manage.py apcore_serve --version 1.2.3
-    manage.py apcore_serve --output-formatter apcore_toolkit.to_markdown
+    manage.py apcore_serve --output-formatter apcore_kit.toolkit.to_markdown
 """
 
 from __future__ import annotations
@@ -25,22 +25,18 @@ def _resolve_output_formatter(dotted_path: str | None) -> Any:
     """Resolve an output_formatter dotted path to a callable.
 
     Args:
-        dotted_path: Dotted path like 'apcore_toolkit.to_markdown', or None.
+        dotted_path: Dotted path like 'apcore_kit.toolkit.to_markdown', or None.
 
     Returns:
         The resolved callable, or None.
     """
     if not dotted_path:
         return None
-    import importlib
-
-    module_path, sep, attr_name = dotted_path.rpartition(".")
-    if not sep or not module_path:
-        return None
     try:
-        mod = importlib.import_module(module_path)
-        return getattr(mod, attr_name)
-    except (ImportError, AttributeError):
+        from apcore_kit.toolkit import resolve_formatter_target
+
+        return resolve_formatter_target(dotted_path)
+    except (ImportError, AttributeError, ValueError):
         return None
 
 
@@ -72,20 +68,32 @@ def serve(
     redact_output: bool = True,
     trace: bool = False,
 ) -> None:
-    """Delegate to apcore_mcp.serve().
+    """Delegate to ``apcore_kit.mcp.serve()``.
 
-    This wrapper handles the lazy import of apcore-mcp-python and forwards the
-    pipeline/observability features added in apcore-mcp 0.13.0–0.16.0
-    (``strategy``, ``observability``, ``output_format``, ``redact_output``,
-    ``trace``) alongside the established transport and explorer options.
+    This wrapper handles the lazy import of the APCore Kit MCP surface and
+    forwards the transport, explorer, output, observability, redaction, trace
+    and async-task options to the fixed governed pipeline.
+
+    ``strategy`` is accepted for backwards compatibility: APCore 0.35 retired
+    configurable pipeline strategies, so a non-None value logs a warning and
+    is ignored.
     """
     try:
-        from apcore_mcp import serve as apcore_serve
+        from apcore_kit.mcp import serve as apcore_serve
     except ImportError:
         raise ImportError(
-            "apcore-mcp is required for apcore_serve. "
+            "apcore-kit[mcp] is required for apcore_serve. "
             "Install with: pip install django-apcore[mcp]"
         ) from None
+
+    if strategy is not None:
+        import logging
+
+        logging.getLogger("django_apcore").warning(
+            "strategy=%r is retired in APCore 0.35 / APCore Kit 0.3: the "
+            "governed 11-step pipeline is fixed. Ignoring strategy.",
+            strategy,
+        )
 
     kwargs: dict[str, Any] = {
         "transport": transport,
@@ -125,8 +133,6 @@ def serve(
         kwargs["output_formatter"] = output_formatter
     if output_format is not None:
         kwargs["output_format"] = output_format
-    if strategy is not None:
-        kwargs["strategy"] = strategy
     if observability:
         kwargs["observability"] = True
     # ``redact_output`` defaults to True in apcore-mcp; only forward an
@@ -268,7 +274,7 @@ class Command(BaseCommand):
             dest="output_formatter",
             help=(
                 "Dotted path to output formatter callable "
-                "(e.g., 'apcore_toolkit.to_markdown'). "
+                "(e.g., 'apcore_kit.toolkit.to_markdown'). "
                 "Default: APCORE_OUTPUT_FORMATTER setting."
             ),
         )
@@ -517,11 +523,11 @@ class Command(BaseCommand):
             )
 
             try:
-                from apcore_mcp.auth import JWTAuthenticator
+                from apcore_kit.mcp import JWTAuthenticator
             except ImportError:
                 raise CommandError(
-                    "apcore-mcp >= 0.7.0 is required for JWT authentication. "
-                    "Install with: pip install 'apcore-mcp>=0.10.0'"
+                    "apcore-kit[mcp] is required for JWT authentication. "
+                    "Install with: pip install django-apcore[mcp]"
                 ) from None
 
             authenticator = JWTAuthenticator(
@@ -533,6 +539,22 @@ class Command(BaseCommand):
 
             if verbosity >= 1:
                 self.stderr.write("[django-apcore] JWT authentication enabled.")
+
+        # Network transports require a governed remote BoundEntry.
+        if transport in ("streamable-http", "sse"):
+            from django_apcore.registry import compile_network_entry
+
+            try:
+                registry_or_executor = compile_network_entry(
+                    get_registry(),
+                    authenticator=authenticator,
+                )
+            except ValueError as exc:
+                raise CommandError(str(exc)) from exc
+            except Exception as exc:
+                raise CommandError(
+                    f"Cannot assemble governed MCP entry: {exc}"
+                ) from exc
 
         # Resolve output formatter
         output_formatter_path = (
@@ -618,7 +640,7 @@ class Command(BaseCommand):
                 str(e)
                 if str(e)
                 else (
-                    "apcore-mcp is required for apcore_serve. "
+                    "apcore-kit[mcp] is required for apcore_serve. "
                     "Install with: pip install django-apcore[mcp]"
                 )
             )

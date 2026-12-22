@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-from apcore import Registry
-from apcore_toolkit.types import ScannedModule
+from apcore_kit.core import Registry
+from apcore_kit.toolkit import ScannedModule
 from pydantic import BaseModel
 
 # ---------------------------------------------------------------------------
@@ -295,8 +295,8 @@ class TestAnnotationConformance:
     verifier — the same check every adapter runs."""
 
     def test_annotations_preserved_via_shared_verifier(self) -> None:
-        from apcore import ModuleAnnotations
-        from apcore_toolkit.conformance import assert_annotations_preserved
+        from apcore_kit.core import ModuleAnnotations
+        from apcore_kit.toolkit import assert_annotations_preserved
 
         from django_apcore.output.registry_writer import DjangoRegistryWriter
 

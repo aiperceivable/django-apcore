@@ -1,21 +1,14 @@
-"""Tests for the Extension adapter layer."""
+"""Tests for the Django discovery and validation helpers."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+from apcore_kit.core import FunctionModule, ModuleExample
+
 
 class TestDjangoDiscoverer:
-    """Tests for DjangoDiscoverer implementing apcore Discoverer protocol."""
-
-    def test_implements_discoverer_protocol(self):
-        from apcore import Discoverer
-
-        from django_apcore.extensions import DjangoDiscoverer
-
-        settings = MagicMock()
-        d = DjangoDiscoverer(settings)
-        assert isinstance(d, Discoverer)
+    """Tests for DjangoDiscoverer."""
 
     def test_discover_returns_list(self):
         from django_apcore.extensions import DjangoDiscoverer
@@ -27,17 +20,78 @@ class TestDjangoDiscoverer:
         result = d.discover([])
         assert isinstance(result, list)
 
+    def test_register_into_loads_binding_file(self, tmp_path):
+        from apcore_kit.core import Registry
+
+        from django_apcore.extensions import DjangoDiscoverer
+
+        binding = tmp_path / "demo.echo.binding.yaml"
+        binding.write_text(
+            "spec_version: '1.0'\n"
+            "bindings:\n"
+            "  - module_id: demo.echo\n"
+            f"    target: {__name__}:_binding_target\n"
+            "    description: Echo a value\n"
+            "    tags: [demo]\n"
+            "    version: 1.0.0\n"
+            "    input_schema:\n"
+            "      type: object\n"
+            "      properties:\n"
+            "        value:\n"
+            "          type: string\n"
+            "      required: [value]\n"
+            "    output_schema:\n"
+            "      type: object\n"
+            "      properties:\n"
+            "        value:\n"
+            "          type: string\n",
+            encoding="utf-8",
+        )
+
+        settings = MagicMock()
+        settings.module_dir = str(tmp_path)
+        settings.binding_pattern = "*.binding.yaml"
+
+        registry = Registry()
+        count = DjangoDiscoverer(settings).register_into(registry)
+        assert count == 1
+        assert registry.has("demo.echo")
+
+    def test_discover_adapts_view_bindings(self, tmp_path):
+        from django_apcore.extensions import DjangoDiscoverer
+
+        binding = tmp_path / "demo.view.binding.yaml"
+        binding.write_text(
+            "spec_version: '1.0'\n"
+            "bindings:\n"
+            "  - module_id: demo.view\n"
+            f"    target: {__name__}:_binding_view\n"
+            "    description: A view\n"
+            "    input_schema:\n"
+            "      type: object\n"
+            "      properties:\n"
+            "        value:\n"
+            "          type: string\n"
+            "      required: [value]\n"
+            "    output_schema:\n"
+            "      type: object\n"
+            "      properties:\n"
+            "        value:\n"
+            "          type: string\n",
+            encoding="utf-8",
+        )
+
+        settings = MagicMock()
+        settings.module_dir = str(tmp_path)
+        settings.binding_pattern = "*.binding.yaml"
+
+        [entry] = DjangoDiscoverer(settings).discover([])
+        result = entry["module"].execute({"value": "hello"}, None)
+        assert result == {"value": "hello"}
+
 
 class TestDjangoModuleValidator:
-    """Tests for DjangoModuleValidator implementing apcore ModuleValidator protocol."""
-
-    def test_implements_module_validator_protocol(self):
-        from apcore import ModuleValidator
-
-        from django_apcore.extensions import DjangoModuleValidator
-
-        v = DjangoModuleValidator()
-        assert isinstance(v, ModuleValidator)
+    """Tests for DjangoModuleValidator."""
 
     def test_validate_valid_module_returns_empty(self):
         from django_apcore.extensions import DjangoModuleValidator
@@ -120,110 +174,6 @@ class TestDjangoModuleValidator:
         assert len(errors) == 2
 
 
-class TestSetupExtensions:
-    """Tests for setup_extensions() function."""
-
-    def test_returns_extension_manager(self):
-        from apcore import ExtensionManager
-
-        from django_apcore.extensions import setup_extensions
-
-        settings = MagicMock()
-        settings.middlewares = []
-        settings.acl_path = None
-        settings.tracing = None
-        settings.module_validators = []
-        ext_mgr = setup_extensions(settings)
-        assert isinstance(ext_mgr, ExtensionManager)
-
-    def test_registers_discoverer(self):
-        from django_apcore.extensions import setup_extensions
-
-        settings = MagicMock()
-        settings.middlewares = []
-        settings.acl_path = None
-        settings.tracing = None
-        settings.module_validators = []
-        ext_mgr = setup_extensions(settings)
-        discoverer = ext_mgr.get("discoverer")
-        assert discoverer is not None
-
-    def test_registers_module_validator(self):
-        from django_apcore.extensions import DjangoModuleValidator, setup_extensions
-
-        settings = MagicMock()
-        settings.middlewares = []
-        settings.acl_path = None
-        settings.tracing = None
-        settings.module_validators = []
-        ext_mgr = setup_extensions(settings)
-        validator = ext_mgr.get("module_validator")
-        assert validator is not None
-        assert isinstance(validator, DjangoModuleValidator)
-
-    def test_no_acl_when_path_is_none(self):
-        from django_apcore.extensions import setup_extensions
-
-        settings = MagicMock()
-        settings.middlewares = []
-        settings.acl_path = None
-        settings.tracing = None
-        settings.module_validators = []
-        ext_mgr = setup_extensions(settings)
-        acl = ext_mgr.get("acl")
-        assert acl is None
-
-    def test_acl_loaded_and_registered_when_path_set(self, tmp_path):
-        """Positive seam: APCORE_ACL_PATH -> ACL.load -> ExtensionManager.
-
-        Complements test_no_acl_when_path_is_none (the disabled path). This is
-        the one ACL link unique to the integration: apcore's own ACL tests have
-        no Django settings layer, so only this repo can prove that a configured
-        APCORE_ACL_PATH actually loads a *functional* ACL and registers it for
-        executor assembly. Guards against silent breakage if ACL.load drifts.
-        """
-        from apcore import ACL
-
-        from django_apcore.extensions import setup_extensions
-
-        acl_file = tmp_path / "acl.yaml"
-        acl_file.write_text(
-            "version: '1.0'\n"
-            "default_effect: deny\n"
-            "rules:\n"
-            "  - callers: ['alice']\n"
-            "    targets: ['api.tasks.*']\n"
-            "    effect: allow\n",
-            encoding="utf-8",
-        )
-
-        settings = MagicMock()
-        settings.middlewares = []
-        settings.acl_path = str(acl_file)
-        settings.tracing = None
-        settings.module_validators = []
-
-        ext_mgr = setup_extensions(settings)
-        acl = ext_mgr.get("acl")
-
-        assert isinstance(acl, ACL)
-        # The YAML rules are in effect: alice may reach api.tasks.*, others not.
-        assert acl.check("alice", "api.tasks.list") is True
-        assert acl.check("bob", "api.tasks.list") is False
-
-    def test_no_span_exporter_when_tracing_is_none(self):
-        from django_apcore.extensions import setup_extensions
-
-        settings = MagicMock()
-        settings.middlewares = []
-        settings.acl_path = None
-        settings.tracing = None
-        settings.module_validators = []
-        ext_mgr = setup_extensions(settings)
-        exporters = ext_mgr.get_all("span_exporter")
-        assert exporters == []
-
-
 class TestImportAndInstantiate:
     """Tests for _import_and_instantiate helper."""
 
@@ -246,40 +196,6 @@ class TestImportAndInstantiate:
         assert result is None
 
 
-class TestBuildSpanExporter:
-    """Tests for _build_span_exporter helper."""
-
-    def test_true_returns_stdout_exporter(self):
-        from apcore import StdoutExporter
-
-        from django_apcore.extensions import _build_span_exporter
-
-        exporter = _build_span_exporter(True)
-        assert isinstance(exporter, StdoutExporter)
-
-    def test_dict_stdout(self):
-        from apcore import StdoutExporter
-
-        from django_apcore.extensions import _build_span_exporter
-
-        exporter = _build_span_exporter({"exporter": "stdout"})
-        assert isinstance(exporter, StdoutExporter)
-
-    def test_dict_in_memory(self):
-        from apcore import InMemoryExporter
-
-        from django_apcore.extensions import _build_span_exporter
-
-        exporter = _build_span_exporter({"exporter": "in_memory"})
-        assert isinstance(exporter, InMemoryExporter)
-
-    def test_false_returns_none(self):
-        from django_apcore.extensions import _build_span_exporter
-
-        exporter = _build_span_exporter(False)
-        assert exporter is None
-
-
 # ---------------------------------------------------------------------------
 # DjangoDiscoverer._adapt_view_module — rebuild fidelity
 # ---------------------------------------------------------------------------
@@ -289,7 +205,6 @@ class TestAdaptViewModuleResources:
     """Rebuilding a flattened module must keep its metadata and resources."""
 
     def test_resources_survive_pydantic_flattening(self):
-        from apcore import FunctionModule, ModuleExample
         from pydantic import BaseModel
 
         from django_apcore.extensions import DjangoDiscoverer
@@ -328,7 +243,6 @@ class TestAdaptViewModuleResources:
         assert adapted.examples == [ModuleExample(title="demo", inputs={"title": "x"})]
 
     def test_resources_survive_view_adaptation(self):
-        from apcore import FunctionModule, ModuleExample
         from pydantic import BaseModel
 
         from django_apcore.extensions import DjangoDiscoverer
@@ -365,3 +279,79 @@ class TestAdaptViewModuleResources:
         assert adapted.metadata == {"source": "binding"}
         assert adapted.display == {"alias": "create-item"}
         assert adapted.examples == [ModuleExample(title="demo", inputs={"title": "x"})]
+
+
+def _binding_target(value: str) -> dict:
+    return {"value": value}
+
+
+def _binding_view(request: object, value: str = "default") -> dict:
+    del request
+    return {"value": value}
+
+
+class TestSetupExtensions:
+    """Tests for the explicit extension/governance assembly."""
+
+    @staticmethod
+    def _settings(**overrides):
+        from types import SimpleNamespace
+
+        defaults = {
+            "module_dir": "/nonexistent",
+            "binding_pattern": "*.binding.yaml",
+            "module_validators": [],
+            "middlewares": [],
+            "tracing": None,
+            "acl_path": None,
+        }
+        defaults.update(overrides)
+        return SimpleNamespace(**defaults)
+
+    def test_returns_extension_setup(self):
+        from django_apcore.extensions import (
+            DjangoDiscoverer,
+            DjangoModuleValidator,
+            ExtensionSetup,
+            setup_extensions,
+        )
+
+        setup = setup_extensions(self._settings())
+        assert isinstance(setup, ExtensionSetup)
+        assert isinstance(setup.discoverer, DjangoDiscoverer)
+        assert isinstance(setup.module_validator, DjangoModuleValidator)
+        assert setup.acl is None
+        assert setup.authorizer is None
+        assert setup.get("discoverer") is setup.discoverer
+        assert setup.get("module_validator") is setup.module_validator
+
+    def test_wires_acl_authorizer(self, tmp_path):
+        from apcore_kit.config import ACLAuthorizer
+
+        from django_apcore.extensions import setup_extensions
+
+        acl_file = tmp_path / "acl.yaml"
+        acl_file.write_text("default_effect: deny\nrules: []\n", encoding="utf-8")
+        setup = setup_extensions(self._settings(acl_path=str(acl_file)))
+        assert setup.acl is not None
+        assert isinstance(setup.authorizer, ACLAuthorizer)
+
+    def test_retired_middlewares_warn(self, caplog):
+        import logging
+
+        from django_apcore.extensions import setup_extensions
+
+        with caplog.at_level(logging.WARNING, logger="django_apcore"):
+            setup_extensions(self._settings(middlewares=["some.Middleware"]))
+        assert any(
+            "APCORE_MIDDLEWARES" in record.message for record in caplog.records
+        )
+
+    def test_retired_tracing_warns(self, caplog):
+        import logging
+
+        from django_apcore.extensions import setup_extensions
+
+        with caplog.at_level(logging.WARNING, logger="django_apcore"):
+            setup_extensions(self._settings(tracing=True))
+        assert any("APCORE_TRACING" in record.message for record in caplog.records)

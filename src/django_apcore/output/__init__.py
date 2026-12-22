@@ -1,6 +1,6 @@
 """Output writer subpackage.
 
-Re-exports from apcore-toolkit. Provides YAMLWriter, PythonWriter,
+Re-exports from APCore Kit's toolkit layer. Provides YAMLWriter, PythonWriter,
 RegistryWriter, DjangoRegistryWriter, and WriteResult for serializing
 ScannedModule lists.
 """
@@ -9,10 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from apcore_toolkit.output import WriteResult
-from apcore_toolkit.output import get_writer as _toolkit_get_writer
-from apcore_toolkit.output.python_writer import PythonWriter
-from apcore_toolkit.output.registry_writer import RegistryWriter
+from apcore_kit.toolkit import PythonWriter, RegistryWriter, WriteResult
+from apcore_kit.toolkit import get_writer as _toolkit_get_writer
 
 from django_apcore.output.registry_writer import DjangoRegistryWriter
 from django_apcore.output.yaml_writer import YAMLWriter
@@ -23,7 +21,7 @@ def get_writer(output_format: str, **kwargs: Any) -> Any:
 
     The ``yaml`` format resolves to :class:`django_apcore.output.yaml_writer.YAMLWriter`
     so generated bindings omit keys apcore's strict ``BindingLoader`` rejects.
-    Every other format delegates to apcore-toolkit.
+    Every other format delegates to APCore Kit.
     """
     if output_format == "yaml":
         if kwargs:

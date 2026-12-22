@@ -141,18 +141,18 @@ By default, MCP results are raw JSON. To get Markdown-formatted output:
 
 ```python
 # In settings.py
-APCORE_OUTPUT_FORMATTER = "apcore_toolkit.to_markdown"
+APCORE_OUTPUT_FORMATTER = "apcore_kit.toolkit.to_markdown"
 ```
 
 Or via CLI:
 
 ```bash
-python manage.py apcore_serve --output-formatter apcore_toolkit.to_markdown ...
+python manage.py apcore_serve --output-formatter apcore_kit.toolkit.to_markdown ...
 ```
 
 ### 7. JWT Authentication (optional)
 
-Enable JWT-based authentication on the MCP server (requires apcore-mcp >= 0.10.0). When enabled, clients must send a valid `Authorization: Bearer <token>` header.
+Enable JWT-based authentication on the MCP server (requires the APCore Kit MCP extra, installed by `django-apcore[mcp]`). When enabled, clients must send a valid `Authorization: Bearer <token>` header.
 
 Uncomment the `APCORE_JWT_*` lines in `demo/settings.py`, then restart the MCP server:
 
@@ -214,7 +214,7 @@ python -m pytest tests/ -v
 
 ```
 examples/task_manager/
-├── Dockerfile              # Python 3.11 image with django-apcore installed
+├── Dockerfile              # Python 3.12 image with django-apcore installed
 ├── docker-compose.yml      # web + mcp services
 ├── entrypoint.sh           # scan → serve pipeline
 ├── .env.example            # Environment variable template

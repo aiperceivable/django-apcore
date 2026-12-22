@@ -16,7 +16,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django_apcore.tasks import get_task_manager
 
 try:
-    from apcore import TaskStatus
+    from apcore_kit.runtime import TaskStatus
 except ImportError:  # pragma: no cover
     TaskStatus = None
 

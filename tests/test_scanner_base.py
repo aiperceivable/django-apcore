@@ -9,7 +9,7 @@ OpenAPI utilities are accessible.
 from dataclasses import fields
 
 import pytest
-from apcore import ModuleAnnotations
+from apcore_kit.core import ModuleAnnotations
 
 
 class TestScannedModule:
@@ -530,7 +530,7 @@ class TestApplyEffectiveProxyInputs:
         assert module.target == "shop.views:retrieve"
 
     def test_enriched_module_passes_preflight(self):
-        from apcore_toolkit import validate_effective_proxy_modules
+        from apcore_kit.toolkit import validate_effective_proxy_modules
 
         from django_apcore.scanners.base import apply_effective_proxy_inputs
 

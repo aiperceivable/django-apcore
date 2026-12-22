@@ -25,9 +25,9 @@ DEFAULT_BINDING_PATTERN = "*.binding.yaml"
 VALID_TRANSPORTS = ("stdio", "streamable-http", "sse")
 VALID_SAMPLING_STRATEGIES = ("full", "proportional", "error_first", "off")
 
-# apcore-mcp 0.15.0+ tabular output formats for the MCP server.
+# APCore Kit MCP tabular output formats for the MCP server.
 VALID_SERVE_OUTPUT_FORMATS = ("json", "csv", "jsonl")
-# apcore-mcp 0.13.0+ pipeline execution strategies.
+# Pipeline strategies (retained for settings compatibility; retired in APCore 0.35).
 VALID_SERVE_STRATEGIES = (
     "standard",
     "internal",
@@ -417,7 +417,7 @@ def get_apcore_settings() -> ApcoreSettings:
             "APCORE_SERVE_PREFIX must be a string." f" Got: {actual}"
         )
 
-    # --- Explorer settings (apcore-mcp Tool Explorer) ---
+    # --- Explorer settings (APCore Kit MCP Tool Explorer) ---
 
     explorer_enabled = getattr(
         settings, "APCORE_EXPLORER_ENABLED", DEFAULT_EXPLORER_ENABLED
@@ -472,7 +472,7 @@ def get_apcore_settings() -> ApcoreSettings:
             "APCORE_EXPLORER_PROJECT_URL must be a string." f" Got: {actual}"
         )
 
-    # --- MCP server pipeline / output settings (apcore-mcp 0.13.0+) ---
+    # --- MCP server pipeline / output settings ---
 
     serve_output_format = getattr(settings, "APCORE_SERVE_OUTPUT_FORMAT", None)
     if (
@@ -539,7 +539,7 @@ def get_apcore_settings() -> ApcoreSettings:
             "APCORE_HOT_RELOAD_PATHS must be a list of" " string paths."
         )
 
-    # --- JWT authentication settings (apcore-mcp 0.7.0+) ---
+    # --- JWT authentication settings (APCore Kit MCP) ---
 
     jwt_secret = getattr(settings, "APCORE_JWT_SECRET", None)
     if jwt_secret is not None and not isinstance(jwt_secret, str):
@@ -571,17 +571,17 @@ def get_apcore_settings() -> ApcoreSettings:
             "APCORE_JWT_ISSUER must be a string." f" Got: {actual}"
         )
 
-    # --- Output formatter (apcore-mcp 0.10.0+) ---
+    # --- Output formatter (APCore Kit MCP) ---
 
     output_formatter = getattr(settings, "APCORE_OUTPUT_FORMATTER", None)
     if output_formatter is not None and not isinstance(output_formatter, str):
         actual = type(output_formatter).__name__
         raise ImproperlyConfigured(
             "APCORE_OUTPUT_FORMATTER must be a string dotted path"
-            f" (e.g., 'apcore_toolkit.to_markdown'). Got: {actual}"
+            f" (e.g., 'apcore_kit.toolkit.to_markdown'). Got: {actual}"
         )
 
-    # --- AI enhancement (apcore-toolkit 0.2.0+) ---
+    # --- AI enhancement (APCore Kit toolkit) ---
 
     ai_enhance = getattr(settings, "APCORE_AI_ENHANCE", False)
     if ai_enhance is None:

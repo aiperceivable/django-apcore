@@ -239,7 +239,7 @@ class TestDjangoApcoreOpenAI:
 
         app = DjangoApcore()
         with (
-            patch.dict("sys.modules", {"apcore_mcp": None}),
-            pytest.raises(ImportError, match="apcore-mcp"),
+            patch.dict("sys.modules", {"apcore_kit.mcp": None}),
+            pytest.raises(ImportError, match="apcore-kit\\[mcp\\]"),
         ):
             app.to_openai_tools()

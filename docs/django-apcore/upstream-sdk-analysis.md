@@ -1,5 +1,27 @@
 # Upstream SDK Analysis: apcore / apcore-python / apcore-mcp-python
 
+> **Migration note (APCore 0.35 / APCore Kit 0.3):** The sections below record
+> the historical v0.1.0/v2.0 design. The current implementation uses the
+> unified **`apcore-kit[toolkit]>=0.3.0`** (with `[mcp]`/`[cli]` extras),
+> targets **Django >= 6.1.4 / Python >= 3.12 / django-ninja >= 1.8.0 /
+> drf-spectacular >= 0.30.0 / djangorestframework >= 3.18.3 / PyYAML >= 6.0.5**,
+> and replaces the retired `ExtensionManager`, `Middleware`, tracing exporters,
+> `Registry.discover()`, and split packages:
+>
+> - Imports use `apcore_kit.core`, `apcore_kit.config`,
+>   `apcore_kit.runtime`, `apcore_kit.ops`, `apcore_kit.toolkit`,
+>   `apcore_kit.mcp`, and `apcore_kit.cli`.
+> - `get_executor()` assembles a governed Executor through
+>   `apcore_kit.app.create_app` with `ACLAuthorizer(ACL.load(...))`,
+>   `MetricsObserver`, and `LoggingObserver`.
+> - `DjangoDiscoverer.register_into()` uses `apcore_kit.toolkit.BindingLoader`.
+> - `DjangoApcore.create_cli()` builds the CLI with
+>   `apcore_kit.cli.create_cli` (built-ins live under the `apcli` group).
+> - Retired settings `APCORE_MIDDLEWARES` (non-empty fails startup),
+>   `APCORE_TRACING`, `APCORE_HOT_RELOAD`, and `APCORE_SERVE_STRATEGY` are
+>   documented in the README and CHANGELOG.
+
+
 > **Date**: 2026-02-23 (updated from 2026-02-20)
 > **Context**: Findings from building django-apcore v0.2.0, updated for v0.1.0 redesign targeting apcore v0.6.0 and apcore-mcp v0.4.0.
 > **Scope**: Maps the full upstream API surface, identifies what django-apcore uses, and documents new capabilities for integration.

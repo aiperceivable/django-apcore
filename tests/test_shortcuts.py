@@ -249,7 +249,7 @@ class TestExecutorStream:
 class TestMCPHelpers:
     """Test MCP helper re-exports."""
 
-    @patch("apcore_mcp.report_progress")
+    @patch("apcore_kit.mcp.report_progress")
     def test_report_progress_delegates(self, mock_rp):
         """report_progress() delegates to apcore_mcp."""
         mock_rp.return_value = None
@@ -266,18 +266,18 @@ class TestMCPHelpers:
 
         from django_apcore.shortcuts import report_progress
 
-        saved = sys.modules.get("apcore_mcp")
-        sys.modules["apcore_mcp"] = None  # type: ignore[assignment]
+        saved = sys.modules.get("apcore_kit.mcp")
+        sys.modules["apcore_kit.mcp"] = None  # type: ignore[assignment]
         try:
             # Should not raise
             asyncio.run(report_progress(MagicMock(), 1.0))
         finally:
             if saved is not None:
-                sys.modules["apcore_mcp"] = saved
+                sys.modules["apcore_kit.mcp"] = saved
             else:
-                sys.modules.pop("apcore_mcp", None)
+                sys.modules.pop("apcore_kit.mcp", None)
 
-    @patch("apcore_mcp.elicit")
+    @patch("apcore_kit.mcp.elicit")
     def test_elicit_delegates(self, mock_el):
         """elicit() delegates to apcore_mcp."""
         mock_el.return_value = {"action": "accept"}
@@ -295,16 +295,16 @@ class TestMCPHelpers:
 
         from django_apcore.shortcuts import elicit
 
-        saved = sys.modules.get("apcore_mcp")
-        sys.modules["apcore_mcp"] = None  # type: ignore[assignment]
+        saved = sys.modules.get("apcore_kit.mcp")
+        sys.modules["apcore_kit.mcp"] = None  # type: ignore[assignment]
         try:
             result = asyncio.run(elicit(MagicMock(), "Confirm?"))
             assert result is None
         finally:
             if saved is not None:
-                sys.modules["apcore_mcp"] = saved
+                sys.modules["apcore_kit.mcp"] = saved
             else:
-                sys.modules.pop("apcore_mcp", None)
+                sys.modules.pop("apcore_kit.mcp", None)
 
 
 class TestCancellableCall:
@@ -320,7 +320,7 @@ class TestCancellableCall:
 
         _reset_registry()
 
-    @patch("apcore.Context.create")
+    @patch("apcore_kit.core.Context.create")
     @patch(f"{_REG}.get_context_factory")
     @patch(f"{_REG}.get_executor")
     def test_creates_cancel_token(
@@ -341,7 +341,7 @@ class TestCancellableCall:
         assert result == {"result": "ok"}
         assert mock_ctx.cancel_token is not None
 
-    @patch("apcore.Context.create")
+    @patch("apcore_kit.core.Context.create")
     @patch(f"{_REG}.get_context_factory")
     @patch(f"{_REG}.get_executor")
     def test_with_timeout(self, mock_get_exec, mock_get_factory, mock_ctx_create):
@@ -412,7 +412,7 @@ class TestCancellableCallAsync:
 
         _reset_registry()
 
-    @patch("apcore.Context.create")
+    @patch("apcore_kit.core.Context.create")
     @patch(f"{_REG}.get_context_factory")
     @patch(f"{_REG}.get_executor")
     def test_async_creates_cancel_token(
@@ -433,7 +433,7 @@ class TestCancellableCallAsync:
         assert result == {"result": "ok"}
         assert mock_ctx.cancel_token is not None
 
-    @patch("apcore.Context.create")
+    @patch("apcore_kit.core.Context.create")
     @patch(f"{_REG}.get_context_factory")
     @patch(f"{_REG}.get_executor")
     def test_async_with_timeout(self, mock_get_exec, mock_get_factory, mock_ctx_create):

@@ -782,12 +782,12 @@ class TestOutputFormatterSettings:
         s = get_apcore_settings()
         assert s.output_formatter is None
 
-    @override_settings(APCORE_OUTPUT_FORMATTER="apcore_toolkit.to_markdown")
+    @override_settings(APCORE_OUTPUT_FORMATTER="apcore_kit.toolkit.to_markdown")
     def test_output_formatter_custom_value(self):
         from django_apcore.settings import get_apcore_settings
 
         s = get_apcore_settings()
-        assert s.output_formatter == "apcore_toolkit.to_markdown"
+        assert s.output_formatter == "apcore_kit.toolkit.to_markdown"
 
     @override_settings(APCORE_OUTPUT_FORMATTER=123)
     def test_output_formatter_must_be_string(self):

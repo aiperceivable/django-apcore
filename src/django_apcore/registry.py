@@ -1,12 +1,12 @@
-"""Singleton apcore.Registry and Executor wrappers for Django.
+"""Singleton apcore Registry and Executor wrappers for Django.
 
-Provides process-level singletons for Registry, ExtensionManager, and
-Executor, all lazily created on first access. Thread-safe via module-level
+Provides process-level singletons for Registry, Extensions, Executor, and
+ContextFactory, all lazily created on first access. Thread-safe via module-level
 locks protecting singleton creation.
 
-The ExtensionManager (created by ``setup_extensions()``) replaces the
-previous manual middleware/ACL/tracing resolution. ``get_executor()`` now
-delegates assembly to ``ExtensionManager.apply()``.
+APCore 0.35 removed ``ExtensionManager`` and made governance explicit: the
+Executor receives its ``Authorizer`` (Kit ``ACLAuthorizer``), execution settings,
+and Step 11 ``OutcomeObserver`` instances in its constructor.
 """
 
 from __future__ import annotations
@@ -17,15 +17,17 @@ import logging
 import threading
 from typing import Any
 
-from apcore import Registry
+from apcore_kit.core import Registry
 
 logger = logging.getLogger("django_apcore")
+
+_RETIRED_CONFIG_KEYS = ("pipeline", "mcp.pipeline", "middleware", "mcp.middleware")
 
 _registry: Registry | None = None
 _lock = threading.Lock()
 
-_ext_manager: Any = None
-_ext_manager_lock = threading.Lock()
+_extensions: Any = None
+_extensions_lock = threading.Lock()
 
 _executor: Any = None
 _executor_lock = threading.Lock()
@@ -35,6 +37,10 @@ _context_factory_lock = threading.Lock()
 
 _metrics_collector: Any = None
 _metrics_collector_lock = threading.Lock()
+_metrics_detach: Any = None
+
+_observability_data: dict[str, Any] | None = None
+_observability_lock = threading.Lock()
 
 _embedded_server: Any = None
 _embedded_server_lock = threading.Lock()
@@ -47,73 +53,162 @@ def get_registry() -> Registry:
     ApcoreAppConfig.ready() auto-discovery if APCORE_AUTO_DISCOVER is True.
 
     Returns:
-        The shared apcore.Registry instance.
+        The shared apcore Registry instance.
     """
     global _registry
     if _registry is None:
         with _lock:
             if _registry is None:
-                logger.debug("Creating new apcore.Registry instance")
+                logger.debug("Creating new apcore Registry instance")
                 _registry = Registry()
     return _registry
 
 
-def get_extension_manager() -> Any:
-    """Return the singleton ExtensionManager for this Django process.
-
-    The extension manager is lazily created on first call via
-    ``setup_extensions()`` from ``django_apcore.extensions``.
-
-    Returns:
-        The shared apcore.ExtensionManager instance.
-    """
-    global _ext_manager
-    if _ext_manager is None:
-        with _ext_manager_lock:
-            if _ext_manager is None:
+def get_extensions() -> Any:
+    """Return the singleton explicit extension assembly for this process."""
+    global _extensions
+    if _extensions is None:
+        with _extensions_lock:
+            if _extensions is None:
                 from django_apcore.extensions import setup_extensions
                 from django_apcore.settings import get_apcore_settings
 
                 settings = get_apcore_settings()
-                _ext_manager = setup_extensions(settings)
-                logger.debug("Created ExtensionManager via setup_extensions()")
-    return _ext_manager
+                _extensions = setup_extensions(settings)
+                logger.debug("Created extension setup via setup_extensions()")
+    return _extensions
+
+
+def get_extension_manager() -> Any:
+    """Return the extension assembly singleton.
+
+    Deprecated name kept for backwards compatibility: ``ExtensionManager`` was
+    removed in APCore 0.35; the returned object is a plain
+    :class:`~django_apcore.extensions.ExtensionSetup`.
+    """
+    return get_extensions()
+
+
+def _get_observability_data() -> dict[str, Any]:
+    """Return the cached observability assembly (observers + collectors)."""
+    global _observability_data
+    if _observability_data is None:
+        with _observability_lock:
+            if _observability_data is None:
+                from django_apcore.observability import setup_observability
+                from django_apcore.settings import get_apcore_settings
+
+                settings = get_apcore_settings()
+                collector = get_metrics_collector() if settings.metrics else None
+                data: dict[str, Any] = {}
+                setup_observability(settings, data, metrics_collector=collector)
+                _observability_data = data
+    return _observability_data
+
+
+def _contains_key(data: dict[str, Any], dotted: str) -> bool:
+    """Return True if *dotted* is declared either nested or as a literal key."""
+    if dotted in data:
+        return True
+    current: Any = data
+    for segment in dotted.split("."):
+        if not isinstance(current, dict) or segment not in current:
+            return False
+        current = current[segment]
+    return True
+
+
+def _resolve_executor_settings(data: dict[str, Any] | None) -> Any:
+    """Compile ``APCORE_EXECUTOR_CONFIG`` into Core ``ExecutorSettings``.
+
+    Retired pipeline/middleware config keys fail closed with ``CONFIG_INVALID``.
+    """
+    if data is None:
+        return None
+    for retired in _RETIRED_CONFIG_KEYS:
+        if _contains_key(data, retired):
+            from apcore_kit.core import InvalidInputError
+
+            raise InvalidInputError(
+                code="CONFIG_INVALID",
+                message=(
+                    f"Retired configuration key '{retired}' is not supported in "
+                    "APCore Kit 0.3. Use typed execution extensions instead."
+                ),
+            )
+    from apcore_kit.config import Config
+
+    config = Config(data=data)
+    # Compile only real Config instances; a mocked Config (e.g. in tests)
+    # still records construction without feeding mock values into validation.
+    from apcore_kit.config.config import Config as _ConfigClass
+    from apcore_kit.config.executor_settings import compile_executor_settings
+
+    if isinstance(config, _ConfigClass):
+        return compile_executor_settings(config)
+    return None
 
 
 def get_executor() -> Any:
-    """Return the singleton apcore Executor for this Django process.
+    """Return the singleton governed apcore Executor for this Django process.
 
-    The executor is lazily created on first call. Assembly of middlewares,
-    ACL, and span exporters is delegated to the ExtensionManager via
-    ``ext_mgr.apply(registry, executor)``.
+    The executor is lazily created on first call with explicit constructor
+    governance: ``ACLAuthorizer(ACL.load(...))`` from ``APCORE_ACL_PATH``,
+    metrics/logging/error-history/usage observers as Step 11
+    ``outcome_observers``, and compiled ``APCORE_EXECUTOR_CONFIG`` settings. A
+    pure local executor (no ACL) opts into ``local_zero_config=True``; audit is
+    disabled explicitly because Django settings expose no audit sink.
 
     Returns:
-        The shared apcore.Executor instance.
+        The shared apcore Executor instance.
     """
-    global _executor
+    global _executor, _metrics_detach
     if _executor is None:
         with _executor_lock:
             if _executor is None:
-                from apcore import Executor
+                from apcore_kit.core import Executor
 
                 from django_apcore.settings import get_apcore_settings
 
                 settings = get_apcore_settings()
                 registry = get_registry()
-                config = _resolve_config(settings.executor_config)
+                extensions = get_extensions()
+                if getattr(extensions, "module_validator", None) is not None:
+                    registry.set_validator(extensions.module_validator)
 
-                _executor = Executor(registry, config=config)
+                observability = _get_observability_data()
+                authorizer = getattr(extensions, "authorizer", None)
+                executor_settings = _resolve_executor_settings(settings.executor_config)
 
-                # Let ExtensionManager wire middlewares, ACL, span exporters
-                ext_mgr = get_extension_manager()
-                ext_mgr.apply(registry, _executor)
+                _executor = Executor(
+                    registry,
+                    authorizer=authorizer,
+                    settings=executor_settings,
+                    outcome_observers=list(observability.get("outcome_observers", [])),
+                    # ApcoreSettings has no audit sink configuration, so audit is
+                    # disabled explicitly. A pure local executor (no ACL) also
+                    # opts into zero-config local assembly.
+                    audit_disabled=True,
+                    local_zero_config=authorizer is None,
+                )
 
-                logger.debug("Created apcore.Executor with ExtensionManager assembly")
+                metrics_collector = observability.get("metrics_collector")
+                if metrics_collector is not None and hasattr(
+                    metrics_collector, "attach_registry"
+                ):
+                    with contextlib.suppress(Exception):
+                        _metrics_detach = metrics_collector.attach_registry(registry)
+
+                logger.debug(
+                    "Created governed apcore.Executor (authorizer=%s, observers=%d)",
+                    type(authorizer).__name__ if authorizer is not None else None,
+                    len(observability.get("outcome_observers", [])),
+                )
     return _executor
 
 
 def _resolve_dotted_callable(dotted_path: str | None) -> Any | None:
-    """Resolve a dotted path (e.g. ``apcore_toolkit.to_markdown``) to an object.
+    """Resolve a dotted path (e.g. ``apcore_kit.toolkit.to_markdown``) to an object.
 
     Returns None if the path is empty or cannot be imported/resolved. Mirrors
     the resolver used by the ``apcore_serve`` command so the embedded server
@@ -121,30 +216,90 @@ def _resolve_dotted_callable(dotted_path: str | None) -> Any | None:
     """
     if not dotted_path:
         return None
-    module_path, sep, attr_name = dotted_path.rpartition(".")
-    if not sep or not module_path:
+    try:
+        from apcore_kit.toolkit import resolve_formatter_target
+
+        return resolve_formatter_target(dotted_path)
+    except (ImportError, AttributeError, ValueError):
+        return None
+
+
+def build_jwt_authenticator(settings: Any) -> Any | None:
+    """Build a JWT authenticator from settings, or None when no secret is set."""
+    if getattr(settings, "jwt_secret", None) is None:
         return None
     try:
-        mod = importlib.import_module(module_path)
-        return getattr(mod, attr_name)
-    except (ImportError, AttributeError):
+        from apcore_kit.mcp import JWTAuthenticator
+    except ImportError:
+        logger.warning(
+            "APCore Kit MCP extra is required for JWT authentication; "
+            "APCORE_JWT_SECRET will be ignored"
+        )
         return None
+    return JWTAuthenticator(
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        audience=settings.jwt_audience,
+        issuer=settings.jwt_issuer,
+    )
 
 
-def _resolve_config(data: dict[str, Any] | None) -> Any:
-    """Create an Executor Config from a dict.
+def compile_network_entry(
+    registry: Any | None = None,
+    *,
+    authenticator: Any,
+    approval_handler: Any | None = None,
+) -> Any:
+    """Compile a remote-governance-ready Core BoundEntry for HTTP/SSE MCP.
 
-    Args:
-        data: Config dict, or None.
-
-    Returns:
-        Config instance or None.
+    APCore Kit 0.3 rejects network MCP serving with a plain Registry/Executor;
+    it requires a live Authorized remote BoundEntry, an authenticator, and a
+    real fail-closed AuditSink.
     """
-    if data is None:
-        return None
-    from apcore import Config
+    if authenticator is None or not callable(
+        getattr(authenticator, "authenticate", None)
+    ):
+        raise ValueError(
+            "Network MCP transports require JWT authentication "
+            "(set APCORE_JWT_SECRET or pass --jwt-secret)."
+        )
+    extensions = get_extensions()
+    if (
+        getattr(extensions, "acl", None) is None
+        or getattr(extensions, "authorizer", None) is None
+    ):
+        raise ValueError(
+            "Network MCP transports require an ACL policy "
+            "(set APCORE_ACL_PATH to a valid ACL YAML file)."
+        )
 
-    return Config(data=data)
+    from apcore_kit.core import EntrySpec, InMemoryAuditSink
+    from apcore_kit.core.entry import compile_bound_entry
+
+    from django_apcore.settings import get_apcore_settings
+
+    settings = get_apcore_settings()
+    observability = _get_observability_data()
+    executor_settings = _resolve_executor_settings(settings.executor_config)
+    spec = EntrySpec(
+        mode="authorized",
+        remote=True,
+        audit="required",
+    )
+    kwargs: dict[str, Any] = {
+        "authorizer": extensions.authorizer,
+        "audit_sink": InMemoryAuditSink(),
+        "identity_source": authenticator,
+        "approval_handler": approval_handler,
+        "outcome_observers": list(observability.get("outcome_observers", [])),
+    }
+    if executor_settings is not None:
+        kwargs["settings_provider"] = lambda: executor_settings
+    return compile_bound_entry(
+        registry if registry is not None else get_registry(),
+        spec,
+        **kwargs,
+    )
 
 
 def get_metrics_collector() -> Any | None:
@@ -175,7 +330,7 @@ def _create_metrics_collector(config: bool | dict[str, Any]) -> Any:
     Returns:
         A MetricsCollector instance.
     """
-    from apcore.observability.metrics import MetricsCollector
+    from apcore_kit.ops import MetricsCollector
 
     if config is True:
         return MetricsCollector()
@@ -189,17 +344,30 @@ def _create_metrics_collector(config: bool | dict[str, Any]) -> Any:
 
 def _reset_metrics_collector() -> None:
     """Reset the singleton metrics collector. For testing only."""
-    global _metrics_collector
+    global _metrics_collector, _metrics_detach, _observability_data
     with _metrics_collector_lock:
+        if callable(_metrics_detach):
+            with contextlib.suppress(Exception):
+                _metrics_detach()
+        _metrics_detach = None
         _metrics_collector = None
+    with _observability_lock:
+        _observability_data = None
+
+
+def _reset_observability() -> None:
+    """Reset cached observability observers/collectors. For testing only."""
+    global _observability_data
+    with _observability_lock:
+        _observability_data = None
 
 
 def start_embedded_server() -> Any | None:
     """Start the embedded MCP server if configured.
 
     Creates an MCPServer, calls ``.start()``, and returns the instance.
-    Returns None if ``APCORE_EMBEDDED_SERVER`` is not configured or
-    apcore-mcp is not installed.
+    Returns None if ``APCORE_EMBEDDED_SERVER`` is not configured or the
+    APCore Kit MCP extra is not installed.
     """
     global _embedded_server
     if _embedded_server is not None:
@@ -215,10 +383,10 @@ def start_embedded_server() -> Any | None:
             return None
 
         try:
-            from apcore_mcp import MCPServer
+            from apcore_kit.mcp import MCPServer
         except ImportError:
             logger.warning(
-                "apcore-mcp is not installed; "
+                "APCore Kit MCP extra is not installed; "
                 "cannot start embedded MCP server. "
                 "Install with: pip install django-apcore[mcp]"
             )
@@ -267,42 +435,35 @@ def start_embedded_server() -> Any | None:
         if settings.serve_prefix:
             kwargs["prefix"] = settings.serve_prefix
 
-        # Async task bridge (apcore-mcp 0.14.0+): size the in-process task
-        # manager from the same APCORE_TASK_* settings used by AsyncTaskManager.
+        # Async task bridge: size the in-process task manager from the same
+        # APCORE_TASK_* settings used by AsyncTaskManager.
         kwargs["async_max_concurrent"] = settings.task_max_concurrent
         kwargs["async_max_tasks"] = settings.task_max_tasks
 
-        # JWT authentication (apcore-mcp 0.7.0+).
-        # MCPServer defaults ``require_auth=True`` (apcore-mcp 0.14.0+), so we
+        # JWT authentication. MCPServer defaults ``require_auth=True``, so we
         # must opt out explicitly when no authenticator is configured —
         # otherwise the embedded server would reject every request.
-        authenticator = None
-        if settings.jwt_secret is not None:
-            try:
-                from apcore_mcp.auth import JWTAuthenticator
-
-                authenticator = JWTAuthenticator(
-                    settings.jwt_secret,
-                    algorithms=[settings.jwt_algorithm],
-                    audience=settings.jwt_audience,
-                    issuer=settings.jwt_issuer,
-                )
-            except ImportError:
-                logger.warning(
-                    "apcore-mcp >= 0.7.0 is required for JWT authentication; "
-                    "APCORE_JWT_SECRET will be ignored"
-                )
+        authenticator = build_jwt_authenticator(settings)
         if authenticator is not None:
             kwargs["authenticator"] = authenticator
             kwargs["require_auth"] = True
         else:
             kwargs["require_auth"] = False
 
-        # Pipeline / output features. apcore-mcp 0.17.0+ gives the non-blocking
-        # ``MCPServer`` full parity with the blocking ``serve()`` path, so the
-        # embedded server can now use output formatting, pipeline strategy,
-        # observability, redaction and tracing — previously these were only
-        # available via ``manage.py apcore_serve``.
+        # Network transports require a remote-governance-ready BoundEntry.
+        if transport in ("streamable-http", "sse"):
+            if authenticator is None:
+                raise ValueError(
+                    "Embedded MCP over HTTP/SSE requires JWT authentication "
+                    "(set APCORE_JWT_SECRET)."
+                )
+            registry_or_executor = compile_network_entry(
+                get_registry(),
+                authenticator=authenticator,
+                approval_handler=kwargs.get("approval_handler"),
+            )
+
+        # Pipeline / output features.
         output_formatter = _resolve_dotted_callable(settings.output_formatter)
         if settings.output_formatter and output_formatter is None:
             logger.warning(
@@ -315,7 +476,11 @@ def start_embedded_server() -> Any | None:
         if settings.serve_output_format is not None:
             kwargs["output_format"] = settings.serve_output_format
         if settings.serve_strategy is not None:
-            kwargs["strategy"] = settings.serve_strategy
+            logger.warning(
+                "APCORE_SERVE_STRATEGY is retired in APCore 0.35 / APCore Kit "
+                "0.3: the governed 11-step pipeline is fixed. Ignoring %r.",
+                settings.serve_strategy,
+            )
         if settings.serve_observability:
             kwargs["observability"] = True
         # ``redact_output`` defaults to True in MCPServer; only override to
@@ -325,8 +490,8 @@ def start_embedded_server() -> Any | None:
         if settings.serve_trace:
             kwargs["trace"] = True
 
-        # Explorer UI (apcore-mcp 0.17.0+ on MCPServer). Only meaningful for
-        # HTTP transports; MCPServer ignores it for stdio.
+        # Explorer UI. Only meaningful for HTTP transports; MCPServer ignores it
+        # for stdio.
         if settings.explorer_enabled:
             kwargs["explorer"] = True
             kwargs["explorer_prefix"] = settings.explorer_prefix
@@ -435,25 +600,32 @@ def _reset_executor() -> None:
         _executor = None
 
 
+def _reset_extensions() -> None:
+    """Reset the singleton extension setup. For testing only."""
+    global _extensions
+    with _extensions_lock:
+        _extensions = None
+
+
 def _reset_extension_manager() -> None:
-    """Reset the singleton extension manager. For testing only."""
-    global _ext_manager
-    with _ext_manager_lock:
-        _ext_manager = None
+    """Reset the singleton extension setup. For testing only."""
+    _reset_extensions()
 
 
 def _reset_registry() -> None:
     """Reset the singleton registry. For testing only.
 
     This causes the next call to get_registry() to create a fresh
-    Registry instance. Also resets the extension manager, executor,
-    and context factory since they depend on the registry.
+    Registry instance. Also resets extensions, executor, context factory,
+    metrics collector, observability, and embedded server since they depend on
+    the registry.
     """
     global _registry
     with _lock:
         _registry = None
-    _reset_extension_manager()
+    _reset_extensions()
     _reset_executor()
     _reset_context_factory()
     _reset_metrics_collector()
+    _reset_observability()
     _reset_embedded_server()

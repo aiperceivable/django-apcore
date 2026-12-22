@@ -86,7 +86,7 @@ class Command(BaseCommand):
             default=None,
             dest="ai_enhance",
             help=(
-                "Enhance module metadata using a local SLM via apcore-toolkit's "
+                "Enhance module metadata using a local SLM via APCore Kit's "
                 "AIEnhancer. Requires APCORE_AI_ENABLED=true or explicit flag."
             ),
         )
@@ -166,7 +166,7 @@ class Command(BaseCommand):
         # AI enhancement
         if modules and ai_enhance:
             try:
-                from apcore_toolkit import AIEnhancer
+                from apcore_kit.toolkit import AIEnhancer
 
                 enhancer = AIEnhancer()
                 if enhancer.is_enabled():
@@ -184,7 +184,7 @@ class Command(BaseCommand):
                     )
             except ImportError:
                 self.stdout.write(
-                    "[django-apcore] apcore-toolkit AIEnhancer not available. "
+                    "[django-apcore] APCore Kit AIEnhancer not available. "
                     "Skipping AI enhancement."
                 )
 

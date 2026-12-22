@@ -9,9 +9,12 @@ import logging
 import re
 from typing import Any
 
-from apcore_toolkit.openapi import extract_input_schema, extract_output_schema
-from apcore_toolkit.scanner import BaseScanner
-from apcore_toolkit.types import ScannedModule
+from apcore_kit.toolkit import (
+    BaseScanner,
+    ScannedModule,
+    extract_input_schema,
+    extract_output_schema,
+)
 
 from django_apcore.scanners.base import apply_effective_proxy_inputs
 

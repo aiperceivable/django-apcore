@@ -23,13 +23,13 @@ def get_task_manager() -> Any:
     and APCORE_TASK_MAX_TASKS settings.
 
     Returns:
-        apcore.AsyncTaskManager instance.
+        apcore_kit.runtime.AsyncTaskManager instance.
     """
     global _task_manager
     if _task_manager is None:
         with _task_lock:
             if _task_manager is None:
-                from apcore import AsyncTaskManager
+                from apcore_kit.runtime import AsyncTaskManager
 
                 from django_apcore.registry import get_executor
                 from django_apcore.settings import get_apcore_settings

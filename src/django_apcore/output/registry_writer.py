@@ -1,6 +1,6 @@
 """Django-aware registry writer.
 
-Extends apcore-toolkit's RegistryWriter to handle Django view functions
+Extends APCore Kit's RegistryWriter to handle Django view functions
 whose first parameter is ``request`` (without type annotations).
 """
 
@@ -11,10 +11,10 @@ import inspect
 import logging
 from typing import TYPE_CHECKING, Any
 
-from apcore_toolkit.output.registry_writer import RegistryWriter
+from apcore_kit.toolkit import RegistryWriter
 
 if TYPE_CHECKING:
-    from apcore_toolkit.types import ScannedModule
+    from apcore_kit.toolkit import ScannedModule
 
 logger = logging.getLogger("django_apcore")
 
@@ -43,9 +43,9 @@ class DjangoRegistryWriter(RegistryWriter):
         allowed_prefixes: list[str] | None = None,
     ) -> list[Any]:
         """Register scanned modules, replacing any that already exist."""
-        from apcore_toolkit.output.types import WriteResult
-        from apcore_toolkit.output.verifiers import (
+        from apcore_kit.toolkit import (
             RegistryVerifier,
+            WriteResult,
             run_verifier_chain,
         )
 

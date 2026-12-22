@@ -198,11 +198,13 @@ class TestBindingLoaderCompatibility:
 
         binding = yaml.safe_load(next(tmp_path.glob("*.binding.yaml")).read_text())
         entry = binding["bindings"][0]
-        for key in ("examples", "suggested_alias", "display"):
+        for key in ("examples", "suggested_alias"):
             assert key not in entry
+        assert entry["display"] == {"alias": "Items Get"}
 
     def test_generated_binding_loads_with_core_binding_loader(self, tmp_path):
-        from apcore import BindingLoader, Registry
+        from apcore_kit.core import Registry
+        from apcore_kit.toolkit import BindingLoader
 
         from django_apcore.output.yaml_writer import YAMLWriter
         from django_apcore.scanners.base import ScannedModule
@@ -220,9 +222,11 @@ class TestBindingLoaderCompatibility:
             },
             target=f"{__name__}:_binding_target",
             tags=[],
+            display={"alias": "Items Get"},
         )
         YAMLWriter().write([module], str(tmp_path))
 
         registry = Registry()
         loaded = BindingLoader().load_binding_dir(str(tmp_path), registry)
         assert [m.module_id for m in loaded] == ["api.items.get"]
+        assert loaded[0].display == {"alias": "Items Get"}

@@ -66,19 +66,18 @@ class Command(BaseCommand):
             )
 
         try:
-            from apcore_mcp import to_openai_tools
+            from apcore_kit.mcp import to_openai_tools
         except ImportError:
             raise CommandError(
-                "apcore-mcp is required for apcore_export. "
+                "apcore-kit[mcp] is required for apcore_export. "
                 "Install with: pip install django-apcore[mcp]"
             ) from None
 
         fmt = options["format"]
 
         if fmt == "openai-tools":
-            kwargs: dict[str, Any] = {}
-            if options["strict"]:
-                kwargs["strict"] = True
+            # Preserve the pre-0.35 command default (non-strict).
+            kwargs: dict[str, Any] = {"strict": bool(options["strict"])}
             if options["embed_annotations"]:
                 kwargs["embed_annotations"] = True
             if options["tags"]:

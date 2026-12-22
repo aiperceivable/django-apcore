@@ -76,33 +76,24 @@ class TestRegistryServeIntegration:
             assert settings.serve_transport in ("stdio", "streamable-http", "sse")
             assert registry is not None
 
-    def test_extension_first_startup(self):
-        """Extension-First pipeline: settings -> extensions -> registry -> discover."""
-        from django_apcore.extensions import DjangoDiscoverer, setup_extensions
+    def test_startup_discovery_pipeline(self):
+        """Startup pipeline: settings -> DjangoDiscoverer -> Registry."""
+        from django_apcore.extensions import DjangoDiscoverer
         from django_apcore.registry import _reset_registry, get_registry
         from django_apcore.settings import get_apcore_settings
 
         # 1. Reset registry to ensure clean state
         _reset_registry()
 
-        # 2. Get settings
+        # 2. Get settings and governed executor
         settings = get_apcore_settings()
-
-        # 3. Create the extension manager via setup_extensions
-        ext_mgr = setup_extensions(settings)
-
-        # 4. Verify the extension manager has a discoverer registered
-        discoverer = ext_mgr.get("discoverer")
-        assert discoverer is not None
-        assert isinstance(discoverer, DjangoDiscoverer)
-
-        # 5. Get registry and verify it exists
         registry = get_registry()
         assert registry is not None
 
-        # 6. Verify registry.discover() returns 0 (no modules in test config)
-        #    Mock discover() since the default test environment has no extensions dir
-        with patch.object(registry, "discover", return_value=0) as mock_discover:
-            count = registry.discover()
+        # 3. Discovery registers bindings/modules into the registry explicitly
+        #    (Registry.discover() was removed in APCore 0.35).
+        discoverer = DjangoDiscoverer(settings)
+        with patch.object(discoverer, "discover", return_value=[]) as mock_discover:
+            count = discoverer.register_into(registry)
             assert count == 0
             mock_discover.assert_called_once()

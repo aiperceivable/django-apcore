@@ -4,7 +4,7 @@ Demonstrates registering a custom module via ``app.module()`` decorator
 and using ``ModuleAnnotations`` for behavioral hints.
 """
 
-from apcore import ModuleAnnotations
+from apcore_kit.core import ModuleAnnotations
 
 from demo.api import _tasks
 from django_apcore import DjangoApcore

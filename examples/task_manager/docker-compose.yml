@@ -20,14 +20,14 @@ services:
       - "9090:9090"
     environment:
       - DJANGO_SETTINGS_MODULE=demo.settings
-      # Output formatting (apcore-mcp 0.10.0+)
-      # - APCORE_OUTPUT_FORMATTER=apcore_toolkit.to_markdown
-      # AI Enhancement (apcore-toolkit 0.2.0+)
+      # Output formatting (APCore Kit MCP)
+      # - APCORE_OUTPUT_FORMATTER=apcore_kit.toolkit.to_markdown
+      # AI Enhancement (APCore Kit toolkit)
       # - APCORE_AI_ENHANCE=true
       # - APCORE_AI_ENABLED=true
       # - APCORE_AI_ENDPOINT=http://host.docker.internal:11434/v1
       # - APCORE_AI_MODEL=qwen:0.6b
-      # JWT Authentication (apcore-mcp >= 0.10.0)
+      # JWT Authentication (APCore Kit MCP)
       # - APCORE_JWT_SECRET=change-me-in-production
       # - APCORE_JWT_ALGORITHM=HS256
       # - APCORE_JWT_AUDIENCE=task-manager-api

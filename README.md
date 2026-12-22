@@ -1,12 +1,12 @@
 # django-apcore
 
-Django integration for the [apcore](https://github.com/aiperceivable/apcore) protocol — scan your existing Django REST APIs and serve them as MCP tools for AI agents.
+Django integration for [APCore Kit](https://github.com/apstack/apcore-kit) (APCore 0.35) — scan your existing Django REST APIs and serve them as MCP tools for AI agents.
 
 ## Overview
 
-**django-apcore** bridges your existing Django REST Framework and django-ninja endpoints to the [apcore](https://github.com/aiperceivable/apcore) protocol, enabling them to be served as [MCP](https://modelcontextprotocol.io/) (Model Context Protocol) tools that AI agents can discover and invoke.
+**django-apcore** bridges your existing Django REST Framework and django-ninja endpoints to the [APCore](https://github.com/apstack/apcore-kit) protocol, enabling them to be served as [MCP](https://modelcontextprotocol.io/) (Model Context Protocol) tools that AI agents can discover and invoke.
 
-The core philosophy is **scan, don't rewrite**: instead of manually defining MCP tools alongside your API endpoints, django-apcore auto-scans your existing OpenAPI schemas (via drf-spectacular or django-ninja) and generates apcore module definitions. These modules are then served to AI agents through apcore-mcp.
+The core philosophy is **scan, don't rewrite**: instead of manually defining MCP tools alongside your API endpoints, django-apcore auto-scans your existing OpenAPI schemas (via drf-spectacular or django-ninja) and generates apcore module definitions. These modules are then served to AI agents through APCore Kit's MCP surface.
 
 ## Key Features
 
@@ -19,11 +19,11 @@ The core philosophy is **scan, don't rewrite**: instead of manually defining MCP
 - **Three output formats** — YAML bindings, Python `@module` wrappers, or direct registry registration
 - **Output verification** — validate generated files for syntax and structure
 - **AI enhancement** — auto-enhance module metadata via local SLMs (Ollama/vLLM)
-- **Serve as MCP tools** via apcore-mcp (stdio / streamable-http / SSE transports)
-- **Generate a CLI** — `create_cli()` turns scanned routes into an apcore-cli Click CLI that proxies to your running server (`[cli]` extra)
+- **Serve as MCP tools** via APCore Kit (`apcore_kit.mcp`) over stdio / streamable-http / SSE transports
+- **Generate a CLI** — `create_cli()` turns scanned routes into an APCore Kit CLI Click app that proxies to your running server (`[cli]` extra)
 - **Output formatting** — Markdown or custom formatters for LLM-friendly results
-- **Pluggable middleware pipeline** — logging, tracing, metrics, and custom middleware
-- **YAML-based access control (ACL)** for fine-grained module permissions
+- **Governed execution** — fixed 11-step pipeline with ACL authorization, approvals, typed execution extensions, and read-only outcome observers (metrics/logging/usage)
+- **YAML-based access control (ACL)** via `apcore_kit.config.ACL` + `ACLAuthorizer` for fine-grained module permissions
 - **Django context factory** — maps `request.user` to apcore `Identity` automatically
 - **Embedded MCP server mode** — start MCP server alongside Django on startup
 - **Include/exclude endpoint filtering** with regex patterns
@@ -51,14 +51,15 @@ Django Endpoints (DRF / django-ninja)
                     │ Registry │
                     └────┬─────┘
                          ▼
-                    ┌──────────┐    ┌─────────────┐
-                    │ Executor │───▶│ Middlewares  │
-                    └────┬─────┘    │ ACL / Tracing│
-                         │         └─────────────┘
-                         ▼
-                    ┌───────────┐
-                    │ apcore-mcp│
-                    └────┬──────┘
+                    ┌──────────────────────────┐
+                    │ Governed Executor        │
+                    │ ACL / approval / audit / │
+                    │ outcome observers        │
+                    └────────────┬─────────────┘
+                                 ▼
+                    ┌────────────────────────┐
+                    │ apcore_kit.mcp / cli   │
+                    └────────────┬───────────┘
                          ▼
                    MCP Transport
               (stdio / HTTP / SSE)
@@ -117,7 +118,7 @@ python manage.py apcore_serve --transport streamable-http --port 9090 --explorer
 
 ## DjangoApcore — Unified Entry Point
 
-`DjangoApcore` is the recommended way to use django-apcore. It provides a single class for all functionality, following the same pattern as `apcore.APCore` and `apcore_mcp.APCoreMCP`.
+`DjangoApcore` is the recommended way to use django-apcore. It provides a single class for all functionality, following the same pattern as `apcore_kit.core.APCore` and `apcore_kit.mcp.APCoreMCP`.
 
 ```python
 from django_apcore import DjangoApcore
@@ -128,7 +129,7 @@ app = DjangoApcore()
 ### Register modules
 
 ```python
-from apcore import ModuleAnnotations
+from apcore_kit.core import ModuleAnnotations
 
 @app.module(
     id="analytics.task_stats",
@@ -205,7 +206,7 @@ tools = app.to_openai_tools(tags=["public"], strict=True)
 
 ### Generate a CLI
 
-`create_cli()` turns your scanned Django routes into an [apcore-cli](https://github.com/aiperceivable/apcore-cli) Click CLI whose commands proxy to the running Django server. Requires the `[cli]` extra (`pip install django-apcore[cli]`).
+`create_cli()` turns your scanned Django routes into an APCore Kit CLI Click app whose commands proxy to the running Django server. Requires the `[cli]` extra (`pip install django-apcore[cli]`).
 
 ```python
 # cli.py — a standalone CLI for your API
@@ -223,12 +224,12 @@ if __name__ == "__main__":
 ```
 
 ```bash
-myapp-cli list                 # list all commands (one per route)
-myapp-cli describe orders.list # schema + annotations for a command
-myapp-cli orders list          # invoke — proxies GET /orders to base_url
+myapp-cli apcli list                 # list all commands (one per route)
+myapp-cli apcli describe orders.list # schema + annotations for a command
+myapp-cli orders list                # invoke — proxies GET /orders to base_url
 ```
 
-`create_cli()` runs a proxy preflight by default (`validate_proxy=True`). It resolves inherited and referenced OpenAPI parameters through apcore-toolkit's effective-parameter scanner, then refuses to register any operation the HTTP proxy cannot forward losslessly — for example a query parameter on a JSON-body `POST`, a body on a query-method route, or conflicting path/query/body names. The error names every offending module. Pass `validate_proxy=False` to keep the legacy best-effort behaviour.
+`create_cli()` runs a proxy preflight by default (`validate_proxy=True`). It resolves inherited and referenced OpenAPI parameters through APCore Kit's effective-parameter scanner, then refuses to register any operation the HTTP proxy cannot forward losslessly — for example a query parameter on a JSON-body `POST`, a body on a query-method route, or conflicting path/query/body names. The error names every offending module. Pass `validate_proxy=False` to keep the legacy best-effort behaviour.
 
 ### Singleton access
 
@@ -242,8 +243,8 @@ app = DjangoApcore.get_instance()
 | Property | Returns | Description |
 |----------|---------|-------------|
 | `app.registry` | `Registry` | apcore Registry singleton |
-| `app.executor` | `Executor` | apcore Executor with extensions applied |
-| `app.extension_manager` | `ExtensionManager` | Extension point manager |
+| `app.executor` | `Executor` | Governed apcore Executor |
+| `app.extensions` | `ExtensionSetup` | Explicit discoverer/validator/ACL/authorizer bundle (`extension_manager` is a deprecated alias) |
 | `app.context_factory` | `ContextFactory` | Django request → apcore Context |
 | `app.metrics_collector` | `MetricsCollector \| None` | Metrics (if enabled) |
 | `app.task_manager` | `AsyncTaskManager` | Async task manager |
@@ -312,8 +313,8 @@ rules:
 APCORE_ACL_PATH = BASE_DIR / "acl.yaml"   # str or Path
 ```
 
-That's all — `setup_extensions()` loads the file via `ACL.load(...)`, registers it
-on the `ExtensionManager`, and the `Executor` enforces it on every call.
+That's all — the Executor loads the file via `apcore_kit.config.ACL.load(...)`,
+wraps it in `ACLAuthorizer`, and enforces it on every call.
 
 ### 3. Call with the request attached
 
@@ -366,19 +367,18 @@ pip install django-apcore[mcp]
 
 | Package | Version | Purpose |
 |---------|---------|---------|
-| `django` | `>= 4.2` | Core framework |
-| `apcore` | `>= 0.33.0` | Protocol SDK |
-| `apcore-toolkit` | `>= 0.15.0` | Scanner, writer, and formatting utilities |
-| `pyyaml` | `>= 6.0` | YAML binding files |
+| `django` | `>= 6.1.4` | Core framework (Python >= 3.12) |
+| `apcore-kit[toolkit]` | `>= 0.3.0` | Unified APCore 0.35 SDK + scanner/writer toolkit |
+| `pyyaml` | `>= 6.0.5` | YAML binding files |
 
 ### Optional Dependencies
 
 | Extra | Package | Version | Purpose |
 |-------|---------|---------|---------|
-| `ninja` | `django-ninja` | `>= 1.0` | django-ninja endpoint scanning |
-| `drf` | `drf-spectacular` | `>= 0.27` | DRF endpoint scanning via OpenAPI |
-| `mcp` | `apcore-mcp` | `>= 0.23.4` | MCP server, transport layer, JWT auth, Tool Explorer |
-| `cli` | `apcore-cli` | `>= 0.14.1` | CLI generation via `create_cli()` |
+| `ninja` | `django-ninja` | `>= 1.8.0` | django-ninja endpoint scanning |
+| `drf` | `drf-spectacular`, `djangorestframework` | `>= 0.30.0`, `>= 3.18.3` | DRF endpoint scanning via OpenAPI |
+| `mcp` | `apcore-kit[mcp]` | `>= 0.3.0` | MCP server, transport layer, JWT auth, Tool Explorer |
+| `cli` | `apcore-kit[cli]` | `>= 0.3.0` | CLI generation via `create_cli()` |
 
 ## Configuration
 
@@ -404,19 +404,19 @@ All settings are prefixed with `APCORE_` and read from Django's `settings.py`.
 | `APCORE_SERVE_PORT` | `int` | `9090` | Port for HTTP-based transports (1–65535) |
 | `APCORE_SERVER_NAME` | `str` | `"apcore-mcp"` | MCP server name (1–100 characters) |
 | `APCORE_SERVER_VERSION` | `str \| None` | `None` | Server version string |
-| `APCORE_OUTPUT_FORMATTER` | `str \| None` | `None` | Dotted path to output formatter (e.g., `"apcore_toolkit.to_markdown"`). Honoured by both `apcore_serve` and the embedded server (apcore-mcp 0.17+) |
-| `APCORE_SERVE_STRATEGY` | `str \| None` | `None` | Pipeline execution strategy: `"standard"`, `"internal"`, `"testing"`, `"performance"`, `"minimal"` (apcore-mcp 0.13+) |
-| `APCORE_SERVE_OUTPUT_FORMAT` | `str \| None` | `None` | Tabular tool-result output: `"json"`, `"csv"`, `"jsonl"` (apcore-mcp 0.15+) |
-| `APCORE_SERVE_OBSERVABILITY` | `bool` | `False` | Auto-wire metrics + usage collection and expose `/api/usage` endpoints (apcore-mcp 0.14+) |
-| `APCORE_SERVE_REDACT_OUTPUT` | `bool` | `True` | Redact sensitive fields in tool results (apcore-mcp 0.13+) |
-| `APCORE_SERVE_TRACE` | `bool` | `False` | Emit per-step pipeline timing traces (apcore-mcp 0.13+) |
+| `APCORE_OUTPUT_FORMATTER` | `str \| None` | `None` | Dotted path to output formatter (e.g., `"apcore_kit.toolkit.to_markdown"`). Honoured by both `apcore_serve` and the embedded server |
+| `APCORE_SERVE_STRATEGY` | `str \| None` | `None` | Retired in APCore Kit 0.3 (fixed governed pipeline); accepted and ignored with a warning |
+| `APCORE_SERVE_OUTPUT_FORMAT` | `str \| None` | `None` | Tabular tool-result output: `"json"`, `"csv"`, `"jsonl"` |
+| `APCORE_SERVE_OBSERVABILITY` | `bool` | `False` | Auto-wire metrics + usage collection and expose `/api/usage` endpoints |
+| `APCORE_SERVE_REDACT_OUTPUT` | `bool` | `True` | Redact sensitive fields in tool results |
+| `APCORE_SERVE_TRACE` | `bool` | `False` | Emit per-step pipeline timing traces |
 
 ### Extension Settings
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `APCORE_MIDDLEWARES` | `list[str]` | `[]` | Dotted paths to middleware classes |
-| `APCORE_ACL_PATH` | `str \| None` | `None` | Path to YAML ACL file for access control |
+| `APCORE_MIDDLEWARES` | `list[str]` | `[]` | Retired in APCore 0.35: Middleware was removed; a non-empty list logs a warning and is ignored. Use typed execution extensions/observers instead |
+| `APCORE_ACL_PATH` | `str \| None` | `None` | Path to YAML ACL file, wrapped in `ACLAuthorizer` |
 | `APCORE_MODULE_VALIDATORS` | `list[str]` | `[]` | Dotted paths to extra module validator classes |
 
 ### Explorer Settings
@@ -445,15 +445,15 @@ All settings are prefixed with `APCORE_` and read from Django's `settings.py`.
 |---------|------|---------|-------------|
 | `APCORE_AI_ENHANCE` | `bool` | `False` | Enable AI enhancement in `apcore_scan` |
 
-AI enhancement also requires the `APCORE_AI_ENABLED=true` environment variable and a running SLM (Ollama/vLLM). See [apcore-toolkit](https://github.com/aiperceivable/apcore-toolkit-python) for configuration.
+AI enhancement also requires the `APCORE_AI_ENABLED=true` environment variable and a running SLM (Ollama/vLLM). See [APCore Kit](https://github.com/apstack/apcore-kit) for configuration.
 
 ### Observability Settings
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `APCORE_OBSERVABILITY_LOGGING` | `bool \| dict \| None` | `None` | Enable observability logging middleware |
-| `APCORE_TRACING` | `bool \| dict \| None` | `None` | Enable tracing (stdout, in_memory, otlp) |
-| `APCORE_METRICS` | `bool \| dict \| None` | `None` | Enable metrics collection |
+| `APCORE_OBSERVABILITY_LOGGING` | `bool \| dict \| None` | `None` | Attach APCore Kit `LoggingObserver`/`ContextLogger` (Step 11) |
+| `APCORE_TRACING` | `bool \| dict \| None` | `None` | Retired in APCore 0.35: logs a warning; use standard OpenTelemetry with `TraceContext` |
+| `APCORE_METRICS` | `bool \| dict \| None` | `None` | Attach APCore Kit `MetricsObserver` + `MetricsCollector` |
 
 <details>
 <summary>Observability dict options</summary>
@@ -468,14 +468,9 @@ APCORE_OBSERVABILITY_LOGGING = {
     "redact_sensitive": True,
 }
 
-# Tracing
-APCORE_TRACING = {
-    "exporter": "otlp",              # stdout, in_memory, otlp
-    "sampling_rate": 0.1,            # 0.0 to 1.0
-    "sampling_strategy": "full",     # full, proportional, error_first, off
-    "otlp_endpoint": "http://localhost:4318",
-    "otlp_service_name": "my-django-app",
-}
+# Tracing exporters were retired in APCore 0.35. Propagate W3C trace context
+# with apcore_kit.core.TraceContext and let the host's OpenTelemetry SDK own
+# spans and export.
 
 # Metrics
 APCORE_METRICS = {
@@ -501,9 +496,9 @@ APCORE_EMBEDDED_SERVER = {
 ```
 
 The embedded server also honours the **MCP Server Settings**, **Explorer Settings**,
-and **JWT Authentication Settings** above (apcore-mcp 0.17+): output formatting,
-pipeline `strategy`, `observability`, `redact_output`, `trace`, and the Tool
-Explorer UI/branding all apply to the embedded server, not just `apcore_serve`.
+and **JWT Authentication Settings** above: output formatting, `observability`,
+`redact_output`, `trace`, and the Tool Explorer UI/branding all apply to the
+embedded server, not just `apcore_serve`. Pipeline strategies are retired.
 
 ### Task & Cancellation Settings
 
@@ -559,14 +554,14 @@ python manage.py apcore_serve [options]
 | `--validate-inputs` | | Enable input validation |
 | `--metrics` | | Enable Prometheus `/metrics` endpoint |
 | `--observability` | | Auto-wire metrics + usage collection and `/api/usage` endpoints |
-| `--strategy` | | Pipeline strategy (`standard`, `internal`, `testing`, `performance`, `minimal`) |
+| `--strategy` | | Retired pipeline strategy (accepted for compatibility; ignored with a warning) |
 | `--output-format` | | Tabular tool-result output (`json`, `csv`, `jsonl`) |
 | `--no-redact-output` | | Disable redaction of sensitive fields in tool results |
 | `--trace` | | Enable per-step pipeline timing traces |
 | `--log-level` | | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`) |
 | `--tags` | | Filter modules by tags (comma-separated) |
 | `--prefix` | | Filter modules by ID prefix |
-| `--output-formatter` | | Dotted path to output formatter (e.g., `apcore_toolkit.to_markdown`) |
+| `--output-formatter` | | Dotted path to output formatter (e.g., `apcore_kit.toolkit.to_markdown`) |
 | `--jwt-secret` | | JWT secret/key for authentication |
 | `--jwt-algorithm` | | JWT algorithm (default: `HS256`) |
 | `--jwt-audience` | | Expected JWT `aud` claim |
@@ -635,9 +630,9 @@ def my_view(request):
 | **Annotation inference** | Yes | No | No | No | No | No |
 | **Output verification** | Yes | No | No | No | No | No |
 | **AI enhancement** | Yes | No | No | No | No | No |
-| **Tracing (OpenTelemetry)** | Yes | No | No | No | Yes | No |
+| **TraceContext propagation** | Yes | No | No | No | Yes | No |
 | **Metrics collection** | Yes | No | No | No | No | No |
-| **Middleware pipeline** | Yes | No | No | No | Yes | No |
+| **Typed execution extensions** | Yes | No | No | No | Yes | No |
 | **YAML-based ACL** | Yes | No | No | No | No | No |
 | **Identity mapping** | Yes (Django User) | DRF auth classes | No | No | Per-component auth | FastAPI Depends() |
 | **Export to OpenAI tools** | Yes | No | No | No | No | No |
@@ -661,8 +656,9 @@ See [`examples/task_manager/README.md`](examples/task_manager/README.md) for ful
 
 ## Requirements
 
-- Python 3.11+
-- Django 4.2+ (including 5.0, 5.1, 6.0)
+- Python 3.12+ (required by Django 6.1)
+- Django 6.1.4+
+- apcore-kit[toolkit] >= 0.3.0 (APCore 0.35)
 
 ## License
 

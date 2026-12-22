@@ -31,6 +31,6 @@ DATABASES = {
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Point apcore at this demo's ACL. django-apcore loads it and applies it to the
-# Executor (executor.set_acl) on first use.
+# Point apcore at this demo's ACL. django-apcore loads it via ACL.load() and
+# wraps it in an ACLAuthorizer when the governed Executor is built.
 APCORE_ACL_PATH = str(BASE_DIR / "acl.yaml")

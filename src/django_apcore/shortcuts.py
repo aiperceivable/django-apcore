@@ -20,11 +20,11 @@ async def report_progress(
 ) -> None:
     """Report execution progress to the MCP client.
 
-    Delegates to ``apcore_mcp.report_progress()``. No-ops silently when
-    apcore-mcp is not installed or when called outside an MCP context.
+    Delegates to ``apcore_kit.mcp.report_progress()``. No-ops silently when
+    the APCore Kit MCP extra is not installed or when called outside an MCP context.
     """
     try:
-        from apcore_mcp import report_progress as _report_progress
+        from apcore_kit.mcp import report_progress as _report_progress
 
         await _report_progress(context, progress, total=total, message=message)
     except ImportError:
@@ -38,11 +38,11 @@ async def elicit(
 ) -> dict[str, Any] | None:
     """Ask the MCP client for user input via elicitation.
 
-    Delegates to ``apcore_mcp.elicit()``. Returns None when apcore-mcp
-    is not installed or when called outside an MCP context.
+    Delegates to ``apcore_kit.mcp.elicit()``. Returns None when the APCore Kit
+    MCP extra is not installed or when called outside an MCP context.
     """
     try:
-        from apcore_mcp import elicit as _elicit
+        from apcore_kit.mcp import elicit as _elicit
 
         result: dict[str, Any] | None = await _elicit(
             context, message, requested_schema=requested_schema
@@ -163,7 +163,7 @@ def cancellable_call(
     Returns:
         The module result dict.
     """
-    from apcore import CancelToken, Context
+    from apcore_kit.core import CancelToken, Context
 
     from django_apcore.registry import get_context_factory, get_executor
     from django_apcore.settings import get_apcore_settings
@@ -227,7 +227,7 @@ async def cancellable_call_async(
     """
     import asyncio
 
-    from apcore import CancelToken, Context
+    from apcore_kit.core import CancelToken, Context
 
     from django_apcore.registry import get_context_factory, get_executor
     from django_apcore.settings import get_apcore_settings

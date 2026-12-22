@@ -1,4 +1,4 @@
-"""Django AppConfig for django-apcore (Extension-First architecture)."""
+"""Django AppConfig for django-apcore."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from django.apps import AppConfig
 
 if TYPE_CHECKING:
-    from apcore import Registry
+    from apcore_kit.core import Registry
 
 logger = logging.getLogger("django_apcore")
 
@@ -21,16 +21,18 @@ class ApcoreAppConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self) -> None:
-        """Initialize apcore on Django startup (Extension-First flow).
+        """Initialize apcore on Django startup.
 
         1. Validate APCORE_* settings
-        2. Build ExtensionManager via setup_extensions()
-        3. Create Registry + Executor, apply extensions
-        4. Auto-discover modules via registry.discover()
-        5. Optionally set up hot-reload watching
-        6. Optionally start embedded MCP server
+        2. Create Registry + governed Executor
+        3. Discover binding/``@module`` modules via DjangoDiscoverer
+        4. Optionally start embedded MCP server
+
+        Hot-reload file watching was retired in APCore 0.35; enabling
+        ``APCORE_HOT_RELOAD`` logs a warning directing hosts to
+        ``apcore_kit.runtime.ManagedReloader`` with an explicit candidate loader.
         """
-        from django_apcore.registry import get_executor, get_registry
+        from django_apcore.registry import get_executor, get_extensions, get_registry
         from django_apcore.settings import get_apcore_settings
 
         settings = get_apcore_settings()
@@ -42,25 +44,25 @@ class ApcoreAppConfig(AppConfig):
         registry = get_registry()
         self._register_event_listeners(registry)
 
-        # Trigger ExtensionManager assembly (discoverer, validator, middlewares, etc.)
+        # Trigger governed Executor assembly (ACL, observers, executor config).
         get_executor()
 
-        # Discover modules via DjangoDiscoverer
-        count = registry.discover()
+        # Discover bindings and @module functions via the extension setup.
+        extensions = get_extensions()
+        count = extensions.discoverer.register_into(
+            registry,
+            validator=extensions.module_validator,
+        )
         logger.info("Auto-discovery complete: %d modules registered", count)
 
-        # Hot-reload
+        # OS file-watch hot reload was retired in APCore 0.35.
         if settings.hot_reload:
-            try:
-                registry.watch()
-                logger.info("Hot-reload watching enabled")
-            except ImportError:
-                logger.warning(
-                    "Hot-reload requires 'watchdog' package. "
-                    "Install with: pip install watchdog"
-                )
-            except Exception:
-                logger.warning("Failed to enable hot-reload", exc_info=True)
+            logger.warning(
+                "APCORE_HOT_RELOAD is not supported in APCore 0.35 / APCore Kit "
+                "0.3: automatic file watching was retired. Use "
+                "apcore_kit.runtime.ManagedReloader with an explicit candidate "
+                "loader for tested reloads."
+            )
 
         # Embedded MCP server
         if settings.embedded_server:

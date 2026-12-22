@@ -94,7 +94,17 @@ class TestApcoreServeCommand:
             mock_reg.return_value = _mock_registry()
             mock_serve.return_value = None
 
-            call_command("apcore_serve", "--transport", "streamable-http")
+            with patch("django_apcore.registry.compile_network_entry") as mock_entry:
+                mock_entry.return_value = MagicMock(name="bound-entry")
+                call_command(
+                    "apcore_serve",
+                    "--transport",
+                    "streamable-http",
+                    "--jwt-secret",
+                    "secret",
+                )
+                mock_serve.assert_called_once()
+                assert mock_serve.call_args.args[0] is mock_entry.return_value
 
     def test_invalid_transport_rejected(self):
         """Invalid --transport values are rejected."""
@@ -123,7 +133,7 @@ class TestApcoreServeCommand:
             mock_settings.return_value = _mock_settings()
             mock_reg.return_value = _mock_registry()
 
-            with pytest.raises(CommandError, match="apcore-mcp"):
+            with pytest.raises(CommandError, match="apcore-kit\\[mcp\\]"):
                 call_command("apcore_serve")
 
     def test_host_override(self):
@@ -139,15 +149,19 @@ class TestApcoreServeCommand:
             mock_reg.return_value = _mock_registry()
             mock_serve.return_value = None
 
-            call_command(
-                "apcore_serve",
-                "--transport",
-                "streamable-http",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "9090",
-            )
+            with patch("django_apcore.registry.compile_network_entry") as mock_entry:
+                mock_entry.return_value = MagicMock(name="bound-entry")
+                call_command(
+                    "apcore_serve",
+                    "--transport",
+                    "streamable-http",
+                    "--host",
+                    "0.0.0.0",
+                    "--port",
+                    "9090",
+                    "--jwt-secret",
+                    "secret",
+                )
 
     def test_port_must_be_in_range(self):
         """Port outside 1-65535 is rejected."""
@@ -464,17 +478,21 @@ class TestApcoreServePipelineFeatures:
         assert self._run("--no-redact-output").get("redact_output") is False
 
     def test_explorer_branding_passed(self):
-        kwargs = self._run(
-            "--explorer",
-            "--transport",
-            "streamable-http",
-            "--explorer-title",
-            "My API",
-            "--explorer-project-name",
-            "proj",
-            "--explorer-project-url",
-            "https://example.com",
-        )
+        with patch("django_apcore.registry.compile_network_entry") as mock_entry:
+            mock_entry.return_value = MagicMock(name="bound-entry")
+            kwargs = self._run(
+                "--explorer",
+                "--transport",
+                "streamable-http",
+                "--explorer-title",
+                "My API",
+                "--explorer-project-name",
+                "proj",
+                "--explorer-project-url",
+                "https://example.com",
+                "--jwt-secret",
+                "secret",
+            )
         assert kwargs.get("explorer_title") == "My API"
         assert kwargs.get("explorer_project_name") == "proj"
         assert kwargs.get("explorer_project_url") == "https://example.com"
@@ -489,7 +507,7 @@ class TestApcoreServeJWT:
             patch(f"{_CMD}.get_apcore_settings") as mock_settings,
             patch(f"{_CMD}.get_registry") as mock_reg,
             patch(f"{_CMD}.serve") as mock_serve,
-            patch("apcore_mcp.auth.JWTAuthenticator") as mock_jwt_cls,
+            patch("apcore_kit.mcp.JWTAuthenticator") as mock_jwt_cls,
         ):
             mock_settings.return_value = _mock_settings()
             mock_reg.return_value = _mock_registry()
@@ -513,7 +531,7 @@ class TestApcoreServeJWT:
             patch(f"{_CMD}.get_apcore_settings") as mock_settings,
             patch(f"{_CMD}.get_registry") as mock_reg,
             patch(f"{_CMD}.serve") as mock_serve,
-            patch("apcore_mcp.auth.JWTAuthenticator") as mock_jwt_cls,
+            patch("apcore_kit.mcp.JWTAuthenticator") as mock_jwt_cls,
         ):
             mock_settings.return_value = _mock_settings(
                 jwt_secret="settings-secret",
@@ -557,7 +575,7 @@ class TestApcoreServeJWT:
             patch(f"{_CMD}.get_apcore_settings") as mock_settings,
             patch(f"{_CMD}.get_registry") as mock_reg,
             patch(f"{_CMD}.serve") as mock_serve,
-            patch("apcore_mcp.auth.JWTAuthenticator") as mock_jwt_cls,
+            patch("apcore_kit.mcp.JWTAuthenticator") as mock_jwt_cls,
         ):
             mock_settings.return_value = _mock_settings(
                 jwt_secret="settings-secret",
@@ -591,11 +609,75 @@ class TestApcoreServeJWT:
             patch(f"{_CMD}.get_apcore_settings") as mock_settings,
             patch(f"{_CMD}.get_registry") as mock_reg,
             patch(f"{_CMD}.serve") as mock_serve,
-            patch.dict("sys.modules", {"apcore_mcp.auth": None}),
+            patch.dict("sys.modules", {"apcore_kit.mcp": None}),
         ):
             mock_settings.return_value = _mock_settings()
             mock_reg.return_value = _mock_registry()
             mock_serve.return_value = None
 
-            with pytest.raises(CommandError, match="apcore-mcp >= 0.7.0"):
+            with pytest.raises(CommandError, match="apcore-kit\\[mcp\\]"):
                 call_command("apcore_serve", "--jwt-secret", "test-secret")
+
+
+class TestNetworkEntryCompilation:
+    """HTTP/SSE MCP serving compiles a remote-governance-ready BoundEntry."""
+
+    def test_compile_network_entry_is_remote_governance_ready(self, tmp_path):
+        from django.test import override_settings
+
+        acl_path = tmp_path / "acl.yaml"
+        acl_path.write_text(
+            "default_effect: allow\n"
+            "rules:\n"
+            "  - description: Allow all\n"
+            '    callers: ["*"]\n'
+            '    targets: ["*"]\n'
+            "    effect: allow\n"
+        )
+        from django_apcore import registry as reg
+        from django_apcore.settings import get_apcore_settings
+
+        reg._reset_registry()
+        try:
+            with override_settings(
+                APCORE_ACL_PATH=str(acl_path),
+                APCORE_JWT_SECRET="test-secret",
+            ):
+                settings = get_apcore_settings()
+                authenticator = reg.build_jwt_authenticator(settings)
+                assert authenticator is not None
+                entry = reg.compile_network_entry(
+                    reg.get_registry(), authenticator=authenticator
+                )
+                assert entry.remote_governance_ready
+                assert entry.scope.remote is True
+                assert entry.scope.mode == "authorized"
+        finally:
+            reg._reset_registry()
+
+    def test_compile_network_entry_requires_jwt_and_acl(self, tmp_path):
+        from django.test import override_settings
+
+        from django_apcore import registry as reg
+        from django_apcore.settings import get_apcore_settings
+
+        reg._reset_registry()
+        try:
+            with override_settings(APCORE_ACL_PATH=None, APCORE_JWT_SECRET=None):
+                settings = get_apcore_settings()
+                with pytest.raises(ValueError, match="JWT authentication"):
+                    reg.compile_network_entry(
+                        reg.get_registry(), authenticator=None
+                    )
+                authenticator = reg.build_jwt_authenticator(settings)
+                assert authenticator is None
+            with override_settings(
+                APCORE_JWT_SECRET="test-secret", APCORE_ACL_PATH=None
+            ):
+                from apcore_kit.mcp import JWTAuthenticator
+
+                auth = JWTAuthenticator("test-secret")
+                with pytest.raises(ValueError, match="ACL policy"):
+                    reg.compile_network_entry(reg.get_registry(), authenticator=auth)
+        finally:
+            reg._reset_registry()

@@ -2,7 +2,7 @@
 
 Consolidates Registry, Executor, ContextFactory, TaskManager, and MCP
 serving into a single class with a Django-aware API. Follows the same
-pattern as ``apcore.APCore`` and ``apcore_mcp.APCoreMCP``.
+pattern as ``apcore_kit.core.APCore`` and ``apcore_kit.mcp.APCoreMCP``.
 
 Usage::
 
@@ -88,11 +88,20 @@ class DjangoApcore:
         return get_executor()
 
     @property
-    def extension_manager(self) -> Any:
-        """The ExtensionManager singleton."""
-        from django_apcore.registry import get_extension_manager
+    def extensions(self) -> Any:
+        """The explicit extension assembly (discoverer, validator, ACL, authorizer)."""
+        from django_apcore.registry import get_extensions
 
-        return get_extension_manager()
+        return get_extensions()
+
+    @property
+    def extension_manager(self) -> Any:
+        """Deprecated alias for :attr:`extensions`.
+
+        ``ExtensionManager`` was removed in APCore 0.35; this returns the plain
+        :class:`~django_apcore.extensions.ExtensionSetup` bundle.
+        """
+        return self.extensions
 
     @property
     def context_factory(self) -> Any:
@@ -307,12 +316,13 @@ class DjangoApcore:
             description: Human-readable description.
             tags: Categorization tags.
             version: Module version string.
-            **kwargs: Additional arguments passed to ``apcore.module()``.
+            **kwargs: Additional arguments passed to
+                ``apcore_kit.core.decorator.module()``.
 
         Returns:
             Decorator function.
         """
-        from apcore import module as apcore_module
+        from apcore_kit.core.decorator import module as apcore_module
 
         def decorator(func: Callable) -> Callable:
             inner = apcore_module(
@@ -469,7 +479,7 @@ class DjangoApcore:
             explorer: Enable Tool Explorer UI.
             explorer_prefix: URL prefix for explorer.
             allow_execute: Allow execution from explorer.
-            **kwargs: Additional arguments passed to apcore_mcp.serve().
+            **kwargs: Additional arguments passed to apcore_kit.mcp.serve().
         """
         from django_apcore.management.commands.apcore_serve import serve
 
@@ -534,7 +544,7 @@ class DjangoApcore:
         as HTTP proxy modules, and returns a Click group ready to be invoked. Each
         CLI command forwards requests to the running Django API at ``base_url``.
 
-        Requires ``django-apcore[cli]`` (adds ``apcore-cli`` and ``click``).
+        Requires ``django-apcore[cli]`` (adds the APCore Kit CLI extra and ``click``).
 
         Args:
             prog_name: CLI program name shown in help text.
@@ -557,7 +567,7 @@ class DjangoApcore:
             docs_url: Base URL for online docs, embedded in ``--help`` and man pages.
             verbose_help: When ``True``, show built-in apcore options in ``--help``.
             validate_proxy: When ``True`` (default), resolve inherited OpenAPI
-                parameters through apcore-toolkit's effective-parameter scanner
+                parameters through APCore Kit's effective-parameter scanner
                 and refuse to register operations that cannot be forwarded
                 losslessly (for example a query parameter on a JSON-body
                 method). Set ``False`` to keep the legacy best-effort proxy.
@@ -569,34 +579,36 @@ class DjangoApcore:
 
             from django_apcore import DjangoApcore
 
-            apcore = DjangoApcore()
-            cli = apcore.create_cli(prog_name="myapp-cli", base_url="http://localhost:8000")
+            app = DjangoApcore()
+            cli = app.create_cli(prog_name="myapp-cli", base_url="http://localhost:8000")
             cli(standalone_mode=True)
         """
         import sys
 
         try:
-            import click
-            from apcore_cli.cli import (
-                GroupedModuleGroup,
+            from apcore_kit.cli import create_cli as _kit_create_cli
+            from apcore_kit.cli import (
                 set_docs_url,
                 set_verbose_help,
             )
-            from apcore_cli.discovery import register_discovery_commands
-            from apcore_cli.shell import configure_man_help, register_completion_command
+            from apcore_kit.cli.discovery import register_discovery_commands
         except ImportError:
             raise ImportError(
-                "apcore-cli is required for create_cli(). "
+                "APCore Kit's CLI extra is required for create_cli(). "
                 "Install with: pip install django-apcore[cli]"
             ) from None
 
-        from apcore import Executor, Registry
-        from apcore_toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
+        from apcore_kit.core import Executor, Registry
+        from apcore_kit.toolkit import HTTPProxyRegistryWriter
 
-        # apcore-cli module-level settings. Pre-parse sys.argv so --verbose also
-        # takes effect when passed alongside --help (Click processes --help before
-        # the group callback fires). The last create_cli() call wins.
-        effective_verbose = verbose_help or "--verbose" in sys.argv[1:]
+        # apcore-cli module-level settings. Pre-parse sys.argv so --verbose /
+        # --all-options also takes effect alongside --help (Click processes
+        # --help before the group callback fires). The last create_cli() call wins.
+        effective_verbose = (
+            verbose_help
+            or "--verbose" in sys.argv[1:]
+            or "--all-options" in sys.argv[1:]
+        )
         set_verbose_help(effective_verbose)
         set_docs_url(docs_url)
 
@@ -611,13 +623,13 @@ class DjangoApcore:
 
         # 1b. Apply display overlay from binding.yaml (§5.13).
         if binding_path is not None:
-            from apcore_toolkit.display import DisplayResolver
+            from apcore_kit.toolkit import DisplayResolver
 
             modules = DisplayResolver().resolve(modules, binding_path=binding_path)
 
         # 1c. Reject operations the HTTP proxy cannot forward losslessly.
         if validate_proxy and modules:
-            from apcore_toolkit import validate_effective_proxy_modules
+            from apcore_kit.toolkit import validate_effective_proxy_modules
 
             try:
                 validate_effective_proxy_modules(modules)
@@ -639,77 +651,40 @@ class DjangoApcore:
         else:
             logger.info("Registered %d modules", registered)
 
-        executor = Executor(registry)
-
-        # 3. Build the Click group.
-        ctx_settings: dict[str, Any] = {}
-        if max_content_width is not None:
-            ctx_settings["max_content_width"] = max_content_width
-        effective_width = max_content_width
+        # The CLI owns dispatch over proxy modules registered above. Local
+        # zero-config mode + disabled audit matches the pre-0.35 embedded CLI
+        # behaviour; configure ACL/audit on a custom executor if needed.
+        executor = Executor(registry, local_zero_config=True, audit_disabled=True)
 
         _cli_description = (
             f"{prog_name} — CLI for {title}.\n\n"
             "Tips:\n"
-            f"  {prog_name} --help --verbose  Show built-in apcore options\n"
+            f"  {prog_name} --help --all-options  Show built-in apcore options\n"
             f"  {prog_name} --help --man      Generate a man page\n"
-            f"  {prog_name} list              List all commands\n"
-            f"  {prog_name} describe ID       Show a command's schema"
+            f"  {prog_name} apcli list        List all commands\n"
+            f"  {prog_name} apcli describe ID Show a command's schema"
         )
 
-        @click.group(
-            cls=GroupedModuleGroup,
+        cli = _kit_create_cli(
             registry=registry,
             executor=executor,
-            help_text_max_length=help_text_max_length,
-            name=prog_name,
-            help=_cli_description,
-            context_settings=ctx_settings,
-        )
-        @click.version_option(version=version, prog_name=prog_name)
-        @click.option(
-            "--log-level",
-            default=None,
-            type=click.Choice(
-                ["DEBUG", "INFO", "WARNING", "ERROR"], case_sensitive=False
-            ),
-            help="Log verbosity.",
-        )
-        @click.option(
-            "--verbose",
-            "verbose_flag",
-            is_flag=True,
-            default=False,
-            is_eager=True,
-            help="Show all options in help output (including built-in apcore options).",
-        )
-        def cli(log_level: str | None = None, verbose_flag: bool = False) -> None:
-            if log_level is not None:
-                level = getattr(logging, log_level.upper(), logging.WARNING)
-                logging.getLogger().setLevel(level)
-            if verbose_flag:
-                set_verbose_help(True)
-
-        register_discovery_commands(cli, registry)
-        register_completion_command(cli, prog_name=prog_name)
-        configure_man_help(
-            cli,
             prog_name=prog_name,
             version=version,
             description=_cli_description,
-            docs_url=docs_url,
+            host_config=False,
         )
 
-        # Use effective_width so descriptions are not truncated on narrow terminals.
-        if effective_width is not None:
-            _original_format_commands = cli.format_commands
+        # Preserve the pre-0.3 root-level list/describe commands alongside the
+        # canonical apcli group commands (legacy shim from apcore_kit.cli).
+        register_discovery_commands(cli, registry)
 
-            def _wide_format_commands(ctx: Any, formatter: Any) -> None:
-                original_width = formatter.width
-                formatter.width = max(formatter.width, effective_width)
-                _original_format_commands(ctx, formatter)
-                formatter.width = original_width
-
-            cli.format_commands = _wide_format_commands  # type: ignore[method-assign]
+        # Preserve host-supplied presentation options on the Click group.
+        cli._help_text_max_length = help_text_max_length  # type: ignore[attr-defined]
+        if max_content_width is not None:
+            cli.context_settings = {
+                **getattr(cli, "context_settings", {}),
+                "max_content_width": max_content_width,
+            }
 
         return cli
 
@@ -733,10 +708,10 @@ class DjangoApcore:
             List of OpenAI tool definition dicts.
         """
         try:
-            from apcore_mcp import to_openai_tools
+            from apcore_kit.mcp import to_openai_tools
         except ImportError:
             raise ImportError(
-                "apcore-mcp is required for to_openai_tools(). "
+                "apcore-kit[mcp] is required for to_openai_tools(). "
                 "Install with: pip install django-apcore[mcp]"
             ) from None
 
@@ -761,7 +736,7 @@ class DjangoApcore:
     ) -> None:
         """Report execution progress to an MCP client.
 
-        No-ops silently when apcore-mcp is not installed.
+        No-ops silently when the APCore Kit MCP extra is not installed.
         """
         from django_apcore.shortcuts import report_progress
 
@@ -775,7 +750,7 @@ class DjangoApcore:
     ) -> dict[str, Any] | None:
         """Ask the MCP client for user input via elicitation.
 
-        Returns None when apcore-mcp is not installed.
+        Returns None when the APCore Kit MCP extra is not installed.
         """
         from django_apcore.shortcuts import elicit
 
