@@ -58,7 +58,7 @@ dev = [
     "pytest>=8.0",
     "pytest-django>=4.5",
     "ruff>=0.4",
-    "apdev[dev]>=0.2.7",
+    "apdev[dev]>=0.2.11",
 ]
 
 [tool.hatch.build.targets.wheel]
